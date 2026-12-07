@@ -100,6 +100,11 @@
         "icon": "$(file-media)"
       },
       {
+        "command": "towardsLight.insertHtmlDemo",
+        "title": "插入 HTML 演示",
+        "icon": "$(code)"
+      },
+      {
         "command": "towardsLight.openSiteFile",
         "title": "打开 site.ts"
       },
@@ -154,6 +159,11 @@
       "editor/context": [
         {
           "command": "towardsLight.insertImage",
+          "when": "editorLangId == markdown",
+          "group": "towardsLight"
+        },
+        {
+          "command": "towardsLight.insertHtmlDemo",
           "when": "editorLangId == markdown",
           "group": "towardsLight"
         }

@@ -131,6 +131,18 @@ export async function pickImages(multi = false): Promise<string[] | undefined> {
   return res?.map((u) => u.fsPath);
 }
 
+/** 系统原生 HTML 演示文件选择框;取消返回 undefined */
+export async function pickHtmlDemos(multi = false): Promise<string[] | undefined> {
+  const res = await vscode.window.showOpenDialog({
+    canSelectFiles: true,
+    canSelectFolders: false,
+    canSelectMany: multi,
+    filters: { HTML演示: ['html', 'htm'] },
+    openLabel: '选择 HTML 文件',
+  });
+  return res?.map((u) => u.fsPath);
+}
+
 /** 包装命令执行,把核心层抛出的中文错误弹给用户 */
 export function guard<T extends unknown[]>(fn: (...args: T) => unknown): (...args: T) => void {
   return (...args) => {

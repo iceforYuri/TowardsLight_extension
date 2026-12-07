@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { addIcon, initProfile, lucideIconBody } from './core';
-import { articleImageDir, articleImageRef, copyImageIn } from './core/images';
+import { articleImageDir, articleImageRef, buildHtmlDemoFence, copyDemoIn, copyImageIn, createDemoFile } from './core/images';
 import { initAi } from './ai';
 import { openSettings } from './webviews/settings';
 import { disposePreviewLog, disposeServer, listServers, openPostPreview, openSitePreview, previewLog, reapOrphanServers, startJunctionWatch, startPreview, stopJunctionWatch, stopServer } from './preview';
 import { SidebarProvider } from './sidebar';
-import { ensureJunctions, getProfile, getTemplateDir, guard, initUtil, openFile, pickImages, setTemplateDir, workspaceRoot } from './util';
+import { ensureJunctions, getProfile, getTemplateDir, guard, initUtil, openFile, pickHtmlDemos, pickImages, setTemplateDir, workspaceRoot } from './util';
 import { openCategoryForm } from './webviews/category';
 import { openLinkForm } from './webviews/link';
 import { openNewPostForm } from './webviews/newPost';
@@ -60,6 +60,76 @@ async function insertImageCommand(): Promise<void> {
   });
   await editor.edit((eb) => eb.insert(editor.selection.active, lines.join('\n') + '\n'));
   vscode.window.showInformationMessage(`已复制 ${lines.length} 张图片到 image/${slug}/ 并插入引用`);
+}
+
+/** 写作中插入 HTML 演示:选择已有文件或新建空白演示 → 落盘到 demos/<文章名>/ → 光标处插入 html demo 围栏 */
+async function insertHtmlDemoCommand(): Promise<void> {
+  const profile = getProfile();
+  const editor = vscode.window.activeTextEditor;
+  if (!editor || editor.document.languageId !== 'markdown') {
+    vscode.window.showInformationMessage('先打开一篇 Markdown 文章');
+    return;
+  }
+  const file = editor.document.fileName;
+  const rel = path.relative(profile.postsDir, file);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    vscode.window.showInformationMessage('当前文件不在文章目录(posts/)里');
+    return;
+  }
+  const mode = await vscode.window.showQuickPick(
+    [
+      { label: '$(file-code) 选择已有 HTML 文件…', description: '复制到文章 demos/ 目录并插入围栏', action: 'pick' as const },
+      { label: '$(add) 新建空白 HTML 演示…', description: '生成交互起步模板并插入围栏', action: 'create' as const },
+    ],
+    { title: '插入 HTML 演示', placeHolder: '选择外置演示的来源方式' },
+  );
+  if (!mode) return;
+
+  const articleDir = path.dirname(file);
+  const slug = path.basename(file, '.md');
+  const dir = path.join(articleDir, 'demos', slug);
+  const toRef = (fileName: string) => './' + path.relative(articleDir, path.join(dir, fileName)).split(path.sep).join('/');
+
+  if (mode.action === 'pick') {
+    const picked = await pickHtmlDemos(true);
+    if (!picked?.length) return;
+    const blocks = picked.map((src) => {
+      const name = copyDemoIn(src, dir);
+      const defaultTitle = path.basename(name, path.extname(name));
+      return buildHtmlDemoFence(toRef(name), defaultTitle);
+    });
+    await editor.edit((eb) => eb.insert(editor.selection.active, blocks.join('\n\n') + '\n'));
+    vscode.window.showInformationMessage(`已复制 ${blocks.length} 个 HTML 演示到 demos/${slug}/ 并插入引用`);
+    return;
+  }
+
+  const rawName = await vscode.window.showInputBox({
+    title: '新建空白 HTML 演示',
+    prompt: '输入演示文件名(英文小写、数字、连字符或下划线,将自动补 .html)',
+    placeHolder: '如: attention-heatmap',
+    validateInput: (v) =>
+      /^[a-z0-9][a-z0-9-_]*(?:\.html?)?$/i.test(v.trim())
+        ? null
+        : '文件名须以字母或数字开头,只含字母、数字、连字符或下划线',
+  });
+  if (!rawName) return;
+  const demoTitle = await vscode.window.showInputBox({
+    title: '演示标题(可选)',
+    prompt: '用于卡片顶栏显示,可直接回车跳过',
+    placeHolder: '如: 注意力权重热力图',
+  });
+  if (demoTitle === undefined) return;
+
+  const fileName = createDemoFile(dir, rawName, demoTitle || undefined);
+  const fence = buildHtmlDemoFence(toRef(fileName), demoTitle || undefined);
+  await editor.edit((eb) => eb.insert(editor.selection.active, fence + '\n'));
+  const action = await vscode.window.showInformationMessage(
+    `已创建 demos/${slug}/${fileName} 并插入引用`,
+    '打开 HTML 文件',
+  );
+  if (action === '打开 HTML 文件') {
+    await openFile(path.join(dir, fileName));
+  }
 }
 
 interface ProfilePick extends vscode.QuickPickItem {
@@ -323,6 +393,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('towardsLight.aiSettings', guard(() => openSettings())),
     vscode.commands.registerCommand('towardsLight.openSettings', guard(() => openSettings())),
     vscode.commands.registerCommand('towardsLight.insertImage', guard(() => insertImageCommand())),
+    vscode.commands.registerCommand('towardsLight.insertHtmlDemo', guard(() => insertHtmlDemoCommand())),
     vscode.commands.registerCommand('towardsLight.openSiteFile', guard(() => openFile(getProfile().siteFile))),
     vscode.commands.registerCommand('towardsLight.openLinksFile', guard(() => openFile(getProfile().linksFile))),
   );

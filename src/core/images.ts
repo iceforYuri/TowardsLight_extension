@@ -11,22 +11,118 @@ export interface ArticleAssets {
   demoFiles: string[];
 }
 
-/**
- * 复制图片进目标目录;撞名自动加 -2/-3 后缀(不覆盖,正文可能正引用旧图)。
- * 返回落盘后的文件名(不含目录)。
- */
-export function copyImageIn(srcFile: string, destDir: string): string {
-  fs.mkdirSync(destDir, { recursive: true });
-  const ext = path.extname(srcFile);
-  const base = path.basename(srcFile, ext);
-  let name = path.basename(srcFile);
+function uniqueFileName(destDir: string, base: string, ext: string): string {
+  let name = `${base}${ext}`;
   let n = 1;
   while (fs.existsSync(path.join(destDir, name))) {
     n++;
     name = `${base}-${n}${ext}`;
   }
+  return name;
+}
+
+function copyAssetIn(srcFile: string, destDir: string): string {
+  fs.mkdirSync(destDir, { recursive: true });
+  const ext = path.extname(srcFile);
+  const base = path.basename(srcFile, ext);
+  const name = uniqueFileName(destDir, base, ext);
   fs.copyFileSync(srcFile, path.join(destDir, name));
   return name;
+}
+
+/**
+ * 复制图片进目标目录;撞名自动加 -2/-3 后缀(不覆盖,正文可能正引用旧图)。
+ * 返回落盘后的文件名(不含目录)。
+ */
+export function copyImageIn(srcFile: string, destDir: string): string {
+  return copyAssetIn(srcFile, destDir);
+}
+
+/** 复制 HTML 演示文件进目标目录;撞名自动加 -2/-3 后缀,返回落盘后的文件名。 */
+export function copyDemoIn(srcFile: string, destDir: string): string {
+  return copyAssetIn(srcFile, destDir);
+}
+
+/**
+ * 在目标目录创建一个可独立预览且兼容 TL Demo Kit 的空白交互 HTML 演示模板。
+ * 文件名仅保留安全 ASCII characters,撞名自动追加 -2/-3,返回实际落盘文件名。
+ */
+export function createDemoFile(destDir: string, rawName: string, title?: string): string {
+  fs.mkdirSync(destDir, { recursive: true });
+  const stripped = path.basename(rawName.trim()).replace(/\.(?:html?|md)$/i, '');
+  const base =
+    stripped
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, '-')
+      .replace(/^[-_]+|[-_]+$/g, '') || 'demo';
+  const name = uniqueFileName(destDir, base, '.html');
+  const displayTitle = title?.trim() || base;
+  const safeTitle = displayTitle
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const html = `<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>${safeTitle}</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        margin: 0;
+        font-family: var(--blog-font-ui, system-ui, -apple-system, sans-serif);
+        color: var(--blog-text, #1f1e1c);
+        background: transparent;
+      }
+      .demo-stage {
+        padding: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .demo-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          color: var(--blog-text, #e8e6e1);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="tl-demo">
+      <div class="demo-stage">
+        <span class="demo-title">${safeTitle}</span>
+        <button type="button" class="tl-btn tl-btn-primary" id="demoAction">计数: 0</button>
+      </div>
+    </div>
+    <script>
+      let count = 0;
+      const btn = document.getElementById('demoAction');
+      btn?.addEventListener('click', () => {
+        count += 1;
+        btn.textContent = \`计数: \${count}\`;
+      });
+    </script>
+  </body>
+</html>
+`;
+  fs.writeFileSync(path.join(destDir, name), html, 'utf8');
+  return name;
+}
+
+/** 构造 Markdown `html demo` 外置引用代码块 */
+export function buildHtmlDemoFence(ref: string, title?: string): string {
+  const cleanRef = ref.trim().replace(/\\/g, '/').replace(/[\r\n"]/g, '');
+  const cleanTitle = title?.trim().replace(/[\r\n]+/g, ' ').replace(/"/g, "'");
+  const titleAttr = cleanTitle ? ` title="${cleanTitle}"` : '';
+  return `\`\`\`html demo src="${cleanRef}"${titleAttr}\n\`\`\``;
 }
 
 /** 文章级图片目录:posts/image/<文章名>/ */

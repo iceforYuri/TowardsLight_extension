@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as core from '../dist/core.mjs';
+import { parseDemoMeta } from '../../src/plugins/remark-html-demo.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const SHOWCASE = path.join(ROOT, 'src', 'profiles', 'showcase');
@@ -539,7 +540,26 @@ const galleryFile = path.join(SHOWCASE, 'posts', 'code-highlight-gallery.md');
 const galleryAssets = core.articleAssets(path.join(SHOWCASE, 'posts'), galleryFile);
 assert.ok(galleryAssets.demoFiles.includes(path.join(SHOWCASE, 'posts', 'demos', 'softmax-demo.html')));
 assert.ok(!galleryAssets.demoDirs.includes(path.join(SHOWCASE, 'posts', 'demos')));
-ok('articleAssets 精确解析外置 HTML 演示(.html/.htm/子目录/平铺防误选)');
+
+// copyDemoIn / createDemoFile / buildHtmlDemoFence 与博客 remark-html-demo 往返校验
+const insertDemoDir = core.articleDemoDir(demoPosts, 'new-article');
+const srcHtml = path.join(imgTmp, 'widget.html');
+fs.writeFileSync(srcHtml, '<div>widget</div>');
+assert.equal(core.copyDemoIn(srcHtml, insertDemoDir), 'widget.html');
+assert.equal(core.copyDemoIn(srcHtml, insertDemoDir), 'widget-2.html', 'copyDemoIn 撞名加 -2 后缀');
+const createdDemo = core.createDemoFile(insertDemoDir, '../Bad Name!.htm', '互动 <测试> "演示"');
+assert.equal(createdDemo, 'bad-name.html', 'createDemoFile 清理非法字符并标准化为 .html');
+const createdDemoHtml = fs.readFileSync(path.join(insertDemoDir, createdDemo), 'utf8');
+assert.ok(createdDemoHtml.includes('<!doctype html>') && createdDemoHtml.includes('tl-demo'));
+const fence = core.buildHtmlDemoFence(core.articleDemoRef('new-article', createdDemo), '标题 "A"');
+const extractedFromFence = core.extractHtmlDemoSrcs(fence);
+assert.deepEqual(extractedFromFence, ['./demos/new-article/bad-name.html']);
+const parsedByBlog = parseDemoMeta(fence.split('\n')[0].replace(/^```html\s*/, ''));
+assert.equal(parsedByBlog.isDemo, true);
+assert.equal(parsedByBlog.src, './demos/new-article/bad-name.html');
+assert.equal(parsedByBlog.title, "标题 'A'");
+
+ok('articleAssets 精确解析外置 HTML 演示(.html/.htm/子目录/平铺防误选)与插入辅助往返一致');
 fs.rmSync(imgTmp, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
