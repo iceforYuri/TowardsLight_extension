@@ -52,6 +52,22 @@ function writeStringProp(obj: ObjectLiteralExpression, name: string, value: stri
   return true;
 }
 
+/** 修改或按需追加字符串字面量属性;字段缺失且值为空串时跳过 */
+function writeOrAddStringProp(obj: ObjectLiteralExpression, name: string, value: string): boolean {
+  const existing = getProp(obj, name);
+  if (existing) return writeStringProp(obj, name, value);
+  if (!value) return false;
+  obj.addPropertyAssignment({ name, initializer: `'${esc(value)}'` });
+  return true;
+}
+
+function readNumberProp(obj: ObjectLiteralExpression, name: string): number | undefined {
+  const n = unwrapAs(getProp(obj, name)?.getInitializer());
+  if (!n || !Node.isNumericLiteral(n)) return undefined;
+  const v = Number(n.getLiteralValue());
+  return Number.isFinite(v) ? v : undefined;
+}
+
 const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 
 /** 中文等合法标识符直接裸写(与现有风格一致),否则加单引号 */
@@ -62,6 +78,7 @@ const propName = (name: string) =>
 
 export interface SitePageCopy {
   title: string;
+  titleEn?: string;
   description: string;
 }
 
@@ -69,6 +86,22 @@ export interface SiteSocialLink {
   label: string;
   href: string;
   icon: string;
+}
+
+export interface SiteFlipItem {
+  icon: string;
+  text: string;
+  href?: string;
+}
+
+export interface SiteFlipPanel {
+  label: string;
+  items: SiteFlipItem[];
+}
+
+export interface SiteFlipRow {
+  interval: number;
+  panels: SiteFlipPanel[];
 }
 
 export interface SiteConfigValues {
@@ -85,15 +118,21 @@ export interface SiteConfigValues {
   avatarPosition: string;
   statusMode: string;
   statusText: string;
-  /** homeHero.background / textMode */
+  /** homeHero.{greeting,titleEn,tagline,intro,background,textMode} */
+  heroGreeting: string;
+  heroTitleEn: string;
+  heroTagline: string;
+  heroIntro: string;
   heroBackground: string;
   heroTextMode: string;
   /** pageBackdrops.<页面> */
   backdrops: Record<string, string>;
-  /** pages.<页面>.{title,description} */
+  /** pages.<页面>.{title,titleEn?,description} */
   pages: Record<string, SitePageCopy>;
   /** Header/footer action links; written to site.socialLinks. */
   socialLinks: SiteSocialLink[];
+  /** 首页介绍区底部双面翻牌栏 */
+  flipRow?: SiteFlipRow;
 }
 
 const TOP_STRING_FIELDS = [
@@ -172,6 +211,78 @@ function nestedObject(site: ObjectLiteralExpression, name: string): ObjectLitera
   }
 }
 
+function readFlipRow(site: ObjectLiteralExpression): SiteFlipRow | undefined {
+  const fr = nestedObject(site, 'flipRow');
+  if (!fr) return undefined;
+  const interval = readNumberProp(fr, 'interval') ?? 3000;
+  const arr = unwrapAs(getProp(fr, 'panels')?.getInitializer());
+  if (!arr || !Node.isArrayLiteralExpression(arr)) return undefined;
+  const panels: SiteFlipPanel[] = [];
+  for (const pEl of arr.getElements()) {
+    if (!Node.isObjectLiteralExpression(pEl)) continue;
+    const label = readStringProp(pEl, 'label') ?? '';
+    const itemsArr = unwrapAs(getProp(pEl, 'items')?.getInitializer());
+    const items: SiteFlipItem[] = [];
+    if (itemsArr && Node.isArrayLiteralExpression(itemsArr)) {
+      for (const itemEl of itemsArr.getElements()) {
+        if (!Node.isObjectLiteralExpression(itemEl)) continue;
+        const href = readStringProp(itemEl, 'href');
+        items.push({
+          icon: readStringProp(itemEl, 'icon') ?? '',
+          text: readStringProp(itemEl, 'text') ?? '',
+          ...(href ? { href } : {}),
+        });
+      }
+    }
+    panels.push({ label, items });
+  }
+  return { interval, panels };
+}
+
+function normalizeFlipRow(raw: SiteFlipRow): SiteFlipRow {
+  const interval = Number(raw.interval);
+  if (!Number.isInteger(interval) || interval < 1000 || interval > 60000) {
+    throw new Error('翻牌间隔需为 1000–60000 毫秒之间的整数');
+  }
+  const panelsRaw = Array.isArray(raw.panels) ? raw.panels : [];
+  if (!panelsRaw.length) throw new Error('翻牌栏至少需要保留 1 个翻牌面');
+  const panels = panelsRaw.map((p, pi) => {
+    const label = String(p.label ?? '').trim();
+    if (!label || /[\r\n]/.test(label)) throw new Error(`第 ${pi + 1} 个翻牌面的标签不能为空`);
+    const itemsRaw = Array.isArray(p.items) ? p.items : [];
+    if (!itemsRaw.length) throw new Error(`翻牌面「${label}」至少需要 1 条内容`);
+    const items = itemsRaw.map((it, ii) => {
+      const icon = String(it.icon ?? '').trim();
+      const text = String(it.text ?? '').trim();
+      const href = it.href !== undefined ? String(it.href).trim() : '';
+      if (!icon || /[\r\n]/.test(icon)) throw new Error(`翻牌面「${label}」第 ${ii + 1} 项图标不能为空`);
+      if (!text || /[\r\n]/.test(text)) throw new Error(`翻牌面「${label}」第 ${ii + 1} 项文字不能为空且不能换行`);
+      if (/[\r\n]/.test(href)) throw new Error(`翻牌面「${label}」第 ${ii + 1} 项链接不能包含换行`);
+      return href ? { icon, text, href } : { icon, text };
+    });
+    return { label, items };
+  });
+  return { interval, panels };
+}
+
+function formatFlipPanels(panels: SiteFlipPanel[]): string {
+  const blocks = panels.map((p) => {
+    const itemLines = p.items.map((it) => {
+      const hrefPart = it.href ? `, href: '${esc(it.href)}'` : '';
+      return `          { icon: '${esc(it.icon)}', text: '${esc(it.text)}'${hrefPart} },`;
+    });
+    return [
+      '      {',
+      `        label: '${esc(p.label)}',`,
+      '        items: [',
+      ...itemLines,
+      '        ],',
+      '      },',
+    ].join('\n');
+  });
+  return `[\n${blocks.join('\n')}\n    ]`;
+}
+
 export function readSiteConfig(siteFile: string): SiteConfigValues {
   const sf = newProject().addSourceFileAtPath(siteFile);
   const site = siteObject(sf);
@@ -196,9 +307,11 @@ export function readSiteConfig(siteFile: string): SiteConfigValues {
     for (const p of pg.getProperties()) {
       if (!Node.isPropertyAssignment(p)) continue;
       try {
+        const key = unquote(p.getName());
         const o = objectLiteralOf(p.getInitializer(), p.getName());
-        pages[unquote(p.getName())] = {
+        pages[key] = {
           title: readStringProp(o, 'title') ?? '',
+          ...(key !== 'notFound' ? { titleEn: readStringProp(o, 'titleEn') ?? '' } : {}),
           description: readStringProp(o, 'description') ?? '',
         };
       } catch {
@@ -207,15 +320,21 @@ export function readSiteConfig(siteFile: string): SiteConfigValues {
     }
   }
 
+  const flipRow = readFlipRow(site);
   return {
     ...values,
     socialLinks: readSocialLinksFromSite(site),
     statusMode: status ? (readStringProp(status, 'mode') ?? '') : '',
     statusText: status ? (readStringProp(status, 'text') ?? '') : '',
+    heroGreeting: hero ? (readStringProp(hero, 'greeting') ?? '') : '',
+    heroTitleEn: hero ? (readStringProp(hero, 'titleEn') ?? '') : '',
+    heroTagline: hero ? (readStringProp(hero, 'tagline') ?? '') : '',
+    heroIntro: hero ? (readStringProp(hero, 'intro') ?? '') : '',
     heroBackground: hero ? (readStringProp(hero, 'background') ?? '') : '',
     heroTextMode: hero ? (readStringProp(hero, 'textMode') ?? '') : '',
     backdrops,
     pages,
+    ...(flipRow ? { flipRow } : {}),
   };
 }
 
@@ -235,9 +354,20 @@ export function updateSiteConfig(siteFile: string, patch: Partial<SiteConfigValu
       if (patch.statusText !== undefined && writeStringProp(status, 'text', patch.statusText)) changed++;
     }
   }
-  if (patch.heroBackground !== undefined || patch.heroTextMode !== undefined) {
+  if (
+    patch.heroGreeting !== undefined ||
+    patch.heroTitleEn !== undefined ||
+    patch.heroTagline !== undefined ||
+    patch.heroIntro !== undefined ||
+    patch.heroBackground !== undefined ||
+    patch.heroTextMode !== undefined
+  ) {
     const hero = nestedObject(site, 'homeHero');
     if (hero) {
+      if (patch.heroGreeting !== undefined && writeOrAddStringProp(hero, 'greeting', patch.heroGreeting)) changed++;
+      if (patch.heroTitleEn !== undefined && writeOrAddStringProp(hero, 'titleEn', patch.heroTitleEn)) changed++;
+      if (patch.heroTagline !== undefined && writeOrAddStringProp(hero, 'tagline', patch.heroTagline)) changed++;
+      if (patch.heroIntro !== undefined && writeOrAddStringProp(hero, 'intro', patch.heroIntro)) changed++;
       if (patch.heroBackground !== undefined && writeStringProp(hero, 'background', patch.heroBackground)) changed++;
       if (patch.heroTextMode !== undefined && writeStringProp(hero, 'textMode', patch.heroTextMode)) changed++;
     }
@@ -257,6 +387,7 @@ export function updateSiteConfig(siteFile: string, patch: Partial<SiteConfigValu
         const o = nestedObject(pg, k);
         if (!o) continue;
         if (copy.title !== undefined && writeStringProp(o, 'title', copy.title)) changed++;
+        if (k !== 'notFound' && copy.titleEn !== undefined && writeOrAddStringProp(o, 'titleEn', copy.titleEn)) changed++;
         if (copy.description !== undefined && writeStringProp(o, 'description', copy.description)) changed++;
       }
     }
@@ -272,6 +403,34 @@ export function updateSiteConfig(siteFile: string, patch: Partial<SiteConfigValu
     if (prop.getInitializer()?.getText() !== next) {
       prop.setInitializer(next);
       changed++;
+    }
+  }
+  if (patch.flipRow !== undefined) {
+    const fr = nestedObject(site, 'flipRow');
+    if (fr) {
+      const nextFr = normalizeFlipRow(patch.flipRow);
+      const intervalProp = getProp(fr, 'interval');
+      const intervalExpr = unwrapAs(intervalProp?.getInitializer());
+      if (intervalExpr && Node.isNumericLiteral(intervalExpr)) {
+        if (Number(intervalExpr.getLiteralValue()) !== nextFr.interval) {
+          intervalExpr.replaceWithText(String(nextFr.interval));
+          changed++;
+        }
+      } else if (!intervalProp) {
+        fr.addPropertyAssignment({ name: 'interval', initializer: String(nextFr.interval) });
+        changed++;
+      }
+      const panelsProp = getProp(fr, 'panels');
+      // 剥离 `as FlipPanel[]` 断言后只替换内部数组字面量,保留类型断言
+      const panelsArr = unwrapAs(panelsProp?.getInitializer());
+      if (!panelsArr || !Node.isArrayLiteralExpression(panelsArr)) {
+        throw new Error('site.flipRow.panels must be an array literal');
+      }
+      const nextPanelsText = formatFlipPanels(nextFr.panels);
+      if (panelsArr.getText() !== nextPanelsText) {
+        panelsArr.replaceWithText(nextPanelsText);
+        changed++;
+      }
     }
   }
   if (changed) sf.saveSync();

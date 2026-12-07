@@ -26,7 +26,7 @@
 暂不上架扩展市场，本地安装 VSIX：
 
 ```bash
-code --install-extension .\towards-light-editor-0.18.2.vsix --force
+code --install-extension .\towards-light-editor-0.19.0.vsix --force
 ```
 
 安装后执行一次 **Developer: Reload Window**。使用时请打开博客工程根目录；模板目录需要包含 `package.json` 和 `scripts/use-profile.mjs`。档案目录至少需要包含 `site.ts`、`links.ts` 和 `posts/`，缺失时插件会报错并给出修复入口。
@@ -79,14 +79,12 @@ code --install-extension .\towards-light-editor-0.18.2.vsix --force
 
 ![新建文章表单](image/README/1793850708921.png)
 
-## 正文插图
+## 正文插图与 HTML 演示
 
-在 Markdown 编辑器里使用右键命令「插入正文图片」。插件会：
+在 Markdown 编辑器里使用右键命令「插入正文图片」或「插入 HTML 演示」：
 
-1. 打开系统图片选择器，支持多选。
-2. 把图片复制到当前文章的 `posts/image/<文章名>/` 目录。
-3. 撞名时自动追加 `-2`、`-3`，不覆盖旧图。
-4. 在光标处插入 `![alt](image/<文章名>/<文件名>)`。
+- **插入正文图片**：打开系统图片选择器（支持多选），复制到当前文章的 `posts/image/<文章名>/`（撞名追加 `-2`、`-3`），并在光标处插入 `![alt](image/<文章名>/<文件名>)`。
+- **插入 HTML 演示**：支持「选择已有 HTML 文件…」或「新建空白 HTML 演示…」，文件落盘至当前文章的 `posts/demos/<文章名>/`，并在光标处插入 ```` ```html demo src="./demos/<文章名>/<文件>.html" ``` ```` 围栏。
 
 复制不是移动，源文件不会被删除。
 
@@ -110,7 +108,7 @@ code --install-extension .\towards-light-editor-0.18.2.vsix --force
 - 提交前会做档案守卫；面板打开后切过档案会拒绝提交。
 - 未跟踪的文本文件会补入 AI 上下文，避免模型只看到文件名。
 
-从当前文章属性面板点「提交…」时，会预选当前文章和它正文、封面实际引用的图片目录；标准目录 `posts/image/<文章名>/` 仍会保留为兜底，但不再假设图片目录一定等于文章文件名。
+从当前文章属性面板点「提交…」时，会预选当前文章、它正文/封面实际引用的图片目录，以及 `html demo` 围栏引用的外置 `.html` / `.htm` 演示文件（与专属 `posts/demos/<文章名>/` 目录）；标准目录 `posts/image/<文章名>/` 仍保留为兜底，且对平铺在 `posts/demos/` 下的演示按精确文件勾选，避免误选其他文章的文件。生成 AI 提交信息时，优先保障 Markdown 文章正文与配置改动，再为 HTML/SVG 演示生成紧凑摘要。
 
 ![提交更改：仓库与文件勾选](image/README/1793850767126.png)
 
@@ -120,7 +118,7 @@ AI 生成提交信息时，只看本次勾选的文件。仓库最近提交仅�
 
 ## 站点信息
 
-站点信息写回当前档案的 `site.ts`：站点名、作者、长短签名、邮箱、站点 URL、默认主题、头像、当前状态、首页 Hero、导航按钮、各页面背景、归档/标签/分类/链接/404 页面标题与描述。
+站点信息写回当前档案的 `site.ts`：站点名、作者、长短签名、邮箱、站点 URL、默认主题、头像、当前状态、首页 Hero 文案（含中英文翻牌标题、标语、引言与背景图）、导航按钮、各页面背景、归档/标签/分类/链接/404 页面中英文标题与描述，以及首页介绍区底部的双面翻牌栏（`flipRow`）。
 
 - 导航按钮可编辑名称、URL、图标和顺序，写回 `site.ts` 的 `socialLinks`；桌面端隐藏 RSS，移动端与页脚显示全部。
 - 图片字段带实时缩略图。
@@ -174,24 +172,25 @@ AI 生成提交信息时，只看本次勾选的文件。仓库最近提交仅�
 
 同一套 AI 配置用于文章摘要和提交信息。两类生成结果都先作为草稿展示，不会自动写入文件或自动提交。
 
-## 图片资产约定
+## 资产目录约定
 
 ```text
 <档案>/
 ├── images/                  # 站点级：头像、Hero、页面背景，按 /images/... 引用
 └── posts/
     ├── my-post.md
-    └── image/my-post/       # 文章级：封面与正文插图，使用相对路径引用
+    ├── image/my-post/       # 文章级：封面与正文插图，使用相对路径引用
+    └── demos/my-post/       # 文章级：外置 HTML 交互演示，通过 ```html demo src="..." 引用
 ```
 
-文章级提交会读取正文中的实际图片引用，兼容历史文章把图片放在短目录名里的情况；新建插图仍按 `image/<文章名>/` 归档。
+文章级提交会读取正文中的实际图片与 `html demo` 引用，兼容历史文章把资源放在短目录名或平铺 `demos/` 里的情况；新建资产按 `image/<文章名>/` 与 `demos/<文章名>/` 归档。
 
 ## 开发
 
 ```bash
 npm install
 npm run build      # esbuild 产物：dist/extension.js + dist/core.mjs
-npm test           # 37 项核心断言 + 3 项 Git 上下文断言
+npm test           # 40 项核心断言 + 8 项 Git 上下文断言
 npm run package    # 产出 VSIX
 ```
 

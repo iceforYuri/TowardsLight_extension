@@ -26,7 +26,7 @@ The blog's content is already file-based: posts are Markdown, site configuration
 The extension is not published to the marketplace yet. Install the local VSIX:
 
 ```bash
-code --install-extension .\towards-light-editor-0.18.2.vsix --force
+code --install-extension .\towards-light-editor-0.19.0.vsix --force
 ```
 
 Run **Developer: Reload Window** after installation. Open the blog repository root when using it. The template directory must contain `package.json` and `scripts/use-profile.mjs`. A content profile needs at least `site.ts`, `links.ts`, and `posts/`; when those are missing, the extension can initialize the directory as a new profile.
@@ -79,16 +79,14 @@ When editing an existing post, the form rewrites only frontmatter and leaves the
 
 ![New post form](image/README/1793850708921.png)
 
-## Inline images
+## Inline images & HTML demos
 
-Use the right-click command **Insert Body Image** inside a Markdown editor. The extension will:
+Use the right-click commands **Insert Body Image** or **Insert HTML Demo** inside a Markdown editor:
 
-1. Open the system image picker, with multi-select supported.
-2. Copy the selected images into `posts/image/<post-name>/` for the current post.
-3. Append `-2`, `-3`, and so on when names collide, instead of overwriting old images.
-4. Insert `![alt](image/<post-name>/<file-name>)` at the cursor.
+- **Insert Body Image**: opens the system image picker (multi-select), copies into `posts/image/<post-name>/` (`-2`, `-3` on name collisions), and inserts `![alt](image/<post-name>/<file-name>)`.
+- **Insert HTML Demo**: chooses existing `.html`/`.htm` files or creates a starter HTML demo under `posts/demos/<post-name>/`, and inserts a fenced ```` ```html demo src="./demos/<post-name>/<file>.html" ``` ```` block.
 
-Images are copied, not moved; the source files stay where they were.
+Files are copied, not moved; the source files stay where they were.
 
 ## Preview
 
@@ -110,7 +108,7 @@ The **Commit Changes** panel detects the Git repositories that contain the activ
 - The profile guard rejects submission if the profile binding changed after the panel opened.
 - Untracked text files are included in the AI context so the model sees more than just file names.
 
-When opened from the current-post property panel, the panel preselects the current post and the image directories actually referenced by its body or cover. The conventional `posts/image/<post-name>/` directory remains a fallback, but the image directory no longer has to match the post filename exactly.
+When opened from the current-post property panel, the panel preselects the current post, the image directories referenced by its body or cover, and any external `.html`/`.htm` demo files referenced by `html demo` fences (plus `posts/demos/<post-name>/`). Flat demos directly under `posts/demos/` are matched by exact file path so sibling posts' demos are not pulled in accidentally, and AI commit context prioritizes Markdown/config changes while summarizing HTML/SVG demos compactly.
 
 ![Commit panel: repository and file selection](image/README/1793850767126.png)
 
@@ -120,7 +118,7 @@ AI-generated commit messages only see the selected files. Recent repository comm
 
 ## Site settings
 
-Site settings write back to the active profile's `site.ts`: site name, author, long and short signatures, email, site URL, default theme, avatar, current status, homepage hero, navigation action buttons, page backgrounds, and title/description for archive, tags, categories, links, and 404 pages.
+Site settings write back to the active profile's `site.ts`: site name, author, long and short signatures, email, site URL, default theme, avatar, current status, homepage hero copy & background (`greeting`, `titleEn`, `tagline`, `intro`), navigation action buttons, page backgrounds, bilingual page titles & descriptions (`archive`, `tags`, `categories`, `links`, `404`), and the bottom `flipRow` carousel (`STACK` / `CONNECT`).
 
 - Navigation action buttons support name, URL, icon, and ordering, and are written to `socialLinks` in `site.ts`; RSS is hidden on desktop and remains available on mobile and in the footer.
 - Image fields show live thumbnails.
@@ -174,24 +172,25 @@ The settings panel currently contains two groups:
 
 The same AI configuration is used for post descriptions and commit messages. Both kinds of generated content are shown as drafts first and are never written or committed automatically.
 
-## Image asset conventions
+## Asset conventions
 
 ```text
 <profile>/
 ├── images/                  # Site-level: avatar, hero, and page backgrounds; referenced as /images/...
 └── posts/
     ├── my-post.md
-    └── image/my-post/       # Post-level: covers and body images; referenced by relative paths
+    ├── image/my-post/       # Post-level: covers and body images; referenced by relative paths
+    └── demos/my-post/       # Post-level: external HTML demos; referenced via ```html demo src="..."
 ```
 
-Article-scoped commits read the image references in the post body, which keeps older posts working even when their images live under a shortened directory name. Newly inserted images still use `image/<post-name>/`.
+Article-scoped commits read image and `html demo` references in the post body, keeping older posts working when assets live in shortened folders or directly under `posts/demos/`. Newly inserted assets use `image/<post-name>/` and `demos/<post-name>/`.
 
 ## Development
 
 ```bash
 npm install
 npm run build      # esbuild outputs: dist/extension.js + dist/core.mjs
-npm test           # 37 core assertions + 3 Git-context assertions
+npm test           # 40 core assertions + 8 Git-context assertions
 npm run package    # Build the VSIX
 ```
 

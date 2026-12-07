@@ -38,6 +38,12 @@ assert.equal(cfg.backdrops.archive, '');
 assert.equal(cfg.pages.archive.title, '归档');
 assert.ok(cfg.pages.notFound.description.length > 0);
 assert.equal(cfg.themeDefault, 'system');
+assert.equal(cfg.heroGreeting, '拾光集');
+assert.equal(cfg.heroTitleEn, 'TowardsLight');
+assert.equal(cfg.heroTagline, '一名数字守望者的赛博自留地');
+assert.ok(cfg.pages.archive.titleEn === 'Archive');
+assert.equal(cfg.flipRow?.interval, 3000);
+assert.equal(cfg.flipRow?.panels.length, 2);
 assert.equal(cfg.socialLinks.length, 3);
 assert.equal(cfg.socialLinks[1].href, 'https://github.com/iceforYuri/TowardsLight_extension');
 assert.equal(cfg.socialLinks[1].icon, 'puzzle');
@@ -92,6 +98,62 @@ assert.ok(after.includes('} as const'), 'as const 应保留');
 assert.ok(after.includes("'writing' | 'building' | 'available' | 'offline'"), 'mode 的 as 断言应保留');
 assert.ok(after.includes("'system' | 'light' | 'dark'"), 'themeDefault 的 as 断言应保留');
 ok('写回保留注释与 as 断言');
+
+// homeHero 文案 / pages.*.titleEn / flipRow 读写与校验
+const richChanged = core.updateSiteConfig(siteFile, {
+  heroGreeting: '拾光新标题',
+  heroTitleEn: 'Light Studio',
+  heroTagline: '记录与构建',
+  heroIntro: '第一行引言，第二行说明。',
+  pages: {
+    archive: { title: '所有文章', titleEn: 'All Posts', description: '全部文章列表' },
+  },
+  flipRow: {
+    interval: 4200,
+    panels: [
+      {
+        label: 'CONNECT',
+        items: [
+          { icon: 'github', text: 'iceforYuri', href: 'https://github.com/iceforYuri' },
+          { icon: 'rss', text: 'RSS', href: '/rss.xml' },
+        ],
+      },
+      {
+        label: 'STACK',
+        items: [{ icon: 'omega', text: 'Astro 5' }],
+      },
+    ],
+  },
+});
+assert.equal(richChanged, 9);
+const cfg4 = core.readSiteConfig(siteFile);
+assert.equal(cfg4.heroGreeting, '拾光新标题');
+assert.equal(cfg4.heroTitleEn, 'Light Studio');
+assert.equal(cfg4.heroTagline, '记录与构建');
+assert.equal(cfg4.heroIntro, '第一行引言，第二行说明。');
+assert.equal(cfg4.pages.archive.titleEn, 'All Posts');
+assert.equal(cfg4.flipRow?.interval, 4200);
+assert.equal(cfg4.flipRow?.panels[0].label, 'CONNECT');
+assert.equal(cfg4.flipRow?.panels[1].items[0].text, 'Astro 5');
+assert.throws(
+  () => core.updateSiteConfig(siteFile, { flipRow: { interval: 500, panels: cfg4.flipRow.panels } }),
+  /1000–60000/,
+);
+assert.throws(
+  () =>
+    core.updateSiteConfig(siteFile, {
+      flipRow: { interval: 3000, panels: [{ label: '', items: [{ icon: 'omega', text: 'Astro' }] }] },
+    }),
+  /标签不能为空/,
+);
+assert.throws(
+  () => core.updateSiteConfig(siteFile, { flipRow: { interval: 3000, panels: [{ label: 'X', items: [] }] } }),
+  /至少需要 1 条内容/,
+);
+const siteRichAfter = fs.readFileSync(siteFile, 'utf8');
+assert.ok(siteRichAfter.includes('] as FlipPanel[]'), 'flipRow 写回保留 as FlipPanel[] 断言');
+assert.ok(siteRichAfter.includes("as 'auto' | 'on-dark' | 'on-light'"), 'homeHero textMode 类型断言保留');
+ok('homeHero / pages.*.titleEn / flipRow AST 读写往返与断言保留');
 
 // ── categoryMeta ──
 const cats = core.readCategories(siteFile);

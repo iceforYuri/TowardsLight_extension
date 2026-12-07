@@ -13,9 +13,9 @@ const PAGE_LABELS: [string, string][] = [
 ];
 
 const STATUS_MODES: [string, string, string][] = [
-  ['writing', '写作中', '#5b8def'],
-  ['building', '构建中', '#d6a36a'],
-  ['available', '有空', '#3fb950'],
+  ['writing', '写作中', '#5d827a'],
+  ['building', '构建中', '#bc6353'],
+  ['available', '有空', '#6da34d'],
   ['offline', '离线', '#8b949e'],
 ];
 
@@ -39,7 +39,7 @@ function body(): string {
   <div><label class="f">作者</label><input type="text" id="author"></div>
 </div>
 <label class="f">签名(长)</label><textarea id="bio"></textarea>
-<div class="hint">首页 Hero 的个人介绍,可以写两三句</div>
+<div class="hint">首页个人简介卡片的介绍文字,可以写两三句</div>
 <label class="f">站点签名(短)</label><input type="text" id="shortBio">
 <div class="hint">一句话,用在浏览器标题后缀和页脚署名</div>
 <div class="row">
@@ -79,6 +79,14 @@ ${imageRowHtml('avatar', '/images/avatar.svg')}
 <div class="hint">写入 site.ts 的 socialLinks:顶部导航功能区显示这些入口;桌面端隐藏 RSS,移动端与页脚显示全部。图标名需要存在于 Icon.astro。</div>`;
 
   const hero = `
+<div class="row">
+  <div><label class="f">主标题</label><input type="text" id="heroGreeting" placeholder="如: 拾光集"></div>
+  <div><label class="f">英文翻牌标题</label><input type="text" id="heroTitleEn" placeholder="如: TowardsLight"></div>
+</div>
+<label class="f">标语</label>
+<input type="text" id="heroTagline" placeholder="如: 一名数字守望者的赛博自留地">
+<label class="f">引言</label>
+<textarea id="heroIntro" placeholder="Hero 下方展示的一两句引言"></textarea>
 <label class="f">背景图</label>
 ${imageRowHtml('heroBackground', '留空则用主题背景色')}
 <label class="f">图上文字模式</label>
@@ -96,12 +104,30 @@ ${imageRowHtml(`bd_${key}`, '留空则无背景图')}`,
     )
     .join('');
 
-  const pages = PAGE_LABELS.map(
-    ([key, label]) => `
+  const pages = PAGE_LABELS.map(([key, label]) =>
+    key === 'notFound'
+      ? `
 <label class="f">${label}页标题 / 描述</label>
 <input type="text" id="pg_${key}_title" placeholder="标题">
+<textarea id="pg_${key}_description" placeholder="描述" style="margin-top:6px"></textarea>`
+      : `
+<label class="f">${label}页标题 / 描述</label>
+<div class="row">
+  <div><input type="text" id="pg_${key}_title" placeholder="中文标题"></div>
+  <div><input type="text" id="pg_${key}_titleEn" placeholder="英文翻牌标题 (titleEn)"></div>
+</div>
 <textarea id="pg_${key}_description" placeholder="描述" style="margin-top:6px"></textarea>`,
   ).join('');
+
+  const flipRowCard = `
+<label class="f">轮播间隔 (ms)</label>
+<input type="number" id="flipInterval" min="1000" max="60000" step="100" style="max-width:180px">
+<div class="hint">1000–60000 毫秒;鼠标悬停、点击圆点或选中文字时自动暂停</div>
+<label class="f">翻牌面</label>
+<div class="flip-panels" id="flipPanels"></div>
+<input type="hidden" id="flipRowJson">
+<button class="small" id="flipAddPanel" type="button">＋ 添加翻牌面</button>
+<div class="hint">写入 site.ts 的 flipRow: 首页介绍区底部定时翻牌展示;图标名需存在于 Icon.astro</div>`;
 
   return `
 <style>
@@ -112,9 +138,16 @@ ${imageRowHtml(`bd_${key}`, '留空则无背景图')}`,
 .navlink-ops { display: flex; gap: 4px; }
 .navlink-ops .small { padding: 2px 7px; }
 .navlink-empty { color: var(--faint); border: 1px dashed var(--line); border-radius: 9px; padding: 13px; text-align: center; }
+.flip-panels { display: grid; gap: 12px; margin-bottom: 10px; }
+.flip-panel { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: color-mix(in srgb, var(--fg) 2%, transparent); }
+.flip-phead { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.flip-phead input { max-width: 220px; font-family: var(--mono); font-size: 12px; }
+.flip-phead .navlink-ops { margin-left: auto; }
+.flip-items { display: grid; gap: 7px; margin-bottom: 9px; }
+.flip-item { display: grid; grid-template-columns: 34px minmax(110px, 0.7fr) minmax(110px, 0.9fr) minmax(150px, 1.2fr) auto; gap: 7px; align-items: center; }
 @media (max-width: 760px) {
-  .navlink-row { grid-template-columns: 34px 1fr auto; }
-  .navlink-row input, .navlink-row select { grid-column: 2; }
+  .navlink-row, .flip-item { grid-template-columns: 34px 1fr auto; }
+  .navlink-row input, .navlink-row select, .flip-item input, .flip-item select { grid-column: 2; }
   .navlink-ops { grid-row: 1; grid-column: 3; }
 }
 </style>
@@ -131,15 +164,17 @@ ${imageRowHtml(`bd_${key}`, '留空则无背景图')}`,
   <a href="#c5"><span class="ti">05</span>首页 Hero</a>
   <a href="#c6"><span class="ti">06</span>页面背景</a>
   <a href="#c7"><span class="ti">07</span>页面文案</a>
+  <a href="#c8"><span class="ti">08</span>翻牌栏</a>
 </nav>
 <div class="main">
 ${cardHtml('c1', '01', '基本', '站点名称、作者与对外展示的签名', basic)}
-${cardHtml('c2', '02', '头像', '出现在首页 Hero 与页脚', avatar)}
+${cardHtml('c2', '02', '头像', '出现在首页个人简介区', avatar)}
 ${cardHtml('c3', '03', '当前状态', '首页 Hero 上方的状态徽章', status)}
 ${cardHtml('c4', '04', '导航按钮', '顶部导航功能区的 GitHub、RSS 与模板入口', navActions)}
-${cardHtml('c5', '05', '首页 Hero', '背景图与图上文字的明暗处理', hero)}
+${cardHtml('c5', '05', '首页 Hero', '主副标题、标语引言与背景图的明暗处理', hero)}
 ${cardHtml('c6', '06', '页面背景', '各内容页顶部视觉区域的背景图', backdrops)}
-${cardHtml('c7', '07', '页面文案', '各内容页的标题与描述', pages)}
+${cardHtml('c7', '07', '页面文案', '各内容页的中英文标题与描述', pages)}
+${cardHtml('c8', '08', '首页翻牌栏', '个人简介底部的技术栈与联系方式多面轮播', flipRowCard)}
 
 <div class="error" id="error"></div>
 <div class="actions"><button class="primary" id="submit">保存</button></div>
@@ -162,6 +197,10 @@ function script(): string {
     'avatarPosition',
     'statusMode',
     'statusText',
+    'heroGreeting',
+    'heroTitleEn',
+    'heroTagline',
+    'heroIntro',
     'heroBackground',
     'heroTextMode',
   ];
@@ -286,6 +325,159 @@ $('navAdd').addEventListener('click', () => {
   renderNavLinks();
 });
 
+let hasFlipRow = false;
+let flipPanels = [];
+function iconOptionsHtml(cur) {
+  const known = navIcons.some((ic) => ic.name === cur);
+  const head = !known && cur ? '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>' : '';
+  return head + navIcons.map((ic) => '<option value="' + esc(ic.name) + '"' + (ic.name === cur ? ' selected' : '') + '>' + esc(ic.name) + '</option>').join('');
+}
+function syncFlipJson() {
+  const next = JSON.stringify(flipPanels);
+  if ($('flipRowJson').value !== next) {
+    $('flipRowJson').value = next;
+    $('flipRowJson').dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+function renderFlipPanels() {
+  const card = $('c8');
+  if (card) card.style.display = hasFlipRow ? '' : 'none';
+  const wrap = $('flipPanels');
+  if (!hasFlipRow || !flipPanels.length) {
+    wrap.innerHTML = '<div class="navlink-empty">还没有翻牌面</div>';
+    syncFlipJson();
+    return;
+  }
+  wrap.innerHTML = flipPanels.map((p, pi) => {
+    const itemsHtml = (p.items || []).map((it, ii) =>
+      '<div class="flip-item" data-pi="' + pi + '" data-ii="' + ii + '">'
+      + '<span class="navlink-ico">' + svgOf(navIconBody(it.icon)) + '</span>'
+      + '<select data-fi-field="icon">' + iconOptionsHtml(it.icon) + '</select>'
+      + '<input type="text" data-fi-field="text" value="' + esc(it.text) + '" placeholder="展示文字">'
+      + '<input type="text" data-fi-field="href" value="' + esc(it.href || '') + '" placeholder="链接(可选)">'
+      + '<span class="navlink-ops">'
+      + '<button class="small" type="button" data-fi-move="-1" title="上移">↑</button>'
+      + '<button class="small" type="button" data-fi-move="1" title="下移">↓</button>'
+      + '<button class="small danger" type="button" data-fi-del title="删除">×</button>'
+      + '</span></div>',
+    ).join('');
+    return '<div class="flip-panel" data-pi="' + pi + '">'
+      + '<div class="flip-phead">'
+      + '<input type="text" data-fp-label value="' + esc(p.label) + '" placeholder="面标签,如 STACK">'
+      + '<span class="navlink-ops">'
+      + '<button class="small" type="button" data-fp-move="-1" title="上移">↑</button>'
+      + '<button class="small" type="button" data-fp-move="1" title="下移">↓</button>'
+      + '<button class="small danger" type="button" data-fp-del title="删除翻牌面">×</button>'
+      + '</span></div>'
+      + '<div class="flip-items">' + (itemsHtml || '<div class="navlink-empty">还没有条目</div>') + '</div>'
+      + '<button class="small" type="button" data-fp-add-item>＋ 添加条目</button>'
+      + '</div>';
+  }).join('');
+  syncFlipJson();
+}
+function setFlipPanels(next) {
+  flipPanels = Array.isArray(next)
+    ? next.map((p) => ({
+        label: p.label || '',
+        items: Array.isArray(p.items)
+          ? p.items.map((it) => ({ icon: it.icon || 'link', text: it.text || '', href: it.href || '' }))
+          : [],
+      }))
+    : [];
+  renderFlipPanels();
+}
+function flipRowError() {
+  if (!hasFlipRow) return '';
+  const interval = Number($('flipInterval').value);
+  if (!Number.isInteger(interval) || interval < 1000 || interval > 60000) {
+    return '翻牌间隔需为 1000–60000 毫秒之间的整数';
+  }
+  if (!flipPanels.length) return '翻牌栏至少需要 1 个翻牌面';
+  for (let i = 0; i < flipPanels.length; i++) {
+    const p = flipPanels[i];
+    if (!String(p.label || '').trim()) return '第 ' + (i + 1) + ' 个翻牌面的标签不能为空';
+    if (!p.items || !p.items.length) return '翻牌面「' + p.label + '」至少需要 1 条内容';
+    for (let j = 0; j < p.items.length; j++) {
+      const it = p.items[j];
+      if (!String(it.icon || '').trim()) return '翻牌面「' + p.label + '」第 ' + (j + 1) + ' 项图标不能为空';
+      if (!String(it.text || '').trim()) return '翻牌面「' + p.label + '」第 ' + (j + 1) + ' 项文字不能为空';
+    }
+  }
+  return '';
+}
+$('flipPanels').addEventListener('input', (e) => {
+  const itemRow = e.target.closest('.flip-item');
+  if (itemRow) {
+    const pi = Number(itemRow.dataset.pi);
+    const ii = Number(itemRow.dataset.ii);
+    const field = e.target.dataset.fiField;
+    if (!flipPanels[pi]?.items[ii] || !field) return;
+    flipPanels[pi].items[ii][field] = e.target.value;
+    if (field === 'icon') {
+      const ico = itemRow.querySelector('.navlink-ico');
+      if (ico) ico.innerHTML = svgOf(navIconBody(e.target.value));
+    }
+    syncFlipJson();
+    return;
+  }
+  const panelEl = e.target.closest('.flip-panel');
+  if (panelEl && e.target.hasAttribute('data-fp-label')) {
+    const pi = Number(panelEl.dataset.pi);
+    if (!flipPanels[pi]) return;
+    flipPanels[pi].label = e.target.value;
+    syncFlipJson();
+  }
+});
+$('flipPanels').addEventListener('change', (e) => {
+  if (e.target.matches('[data-fi-field], [data-fp-label]')) {
+    e.target.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+});
+$('flipPanels').addEventListener('click', (e) => {
+  const btn = e.target.closest('button');
+  if (!btn) return;
+  const itemRow = btn.closest('.flip-item');
+  if (itemRow) {
+    const pi = Number(itemRow.dataset.pi);
+    const ii = Number(itemRow.dataset.ii);
+    const list = flipPanels[pi]?.items;
+    if (!list || !list[ii]) return;
+    if (btn.dataset.fiMove) {
+      const jj = ii + Number(btn.dataset.fiMove);
+      if (jj < 0 || jj >= list.length) return;
+      [list[ii], list[jj]] = [list[jj], list[ii]];
+      renderFlipPanels();
+    } else if (btn.hasAttribute('data-fi-del')) {
+      list.splice(ii, 1);
+      renderFlipPanels();
+    }
+    return;
+  }
+  const panelEl = btn.closest('.flip-panel');
+  if (!panelEl) return;
+  const pi = Number(panelEl.dataset.pi);
+  if (!flipPanels[pi]) return;
+  if (btn.dataset.fpMove) {
+    const pj = pi + Number(btn.dataset.fpMove);
+    if (pj < 0 || pj >= flipPanels.length) return;
+    [flipPanels[pi], flipPanels[pj]] = [flipPanels[pj], flipPanels[pi]];
+    renderFlipPanels();
+  } else if (btn.hasAttribute('data-fp-del')) {
+    flipPanels.splice(pi, 1);
+    renderFlipPanels();
+  } else if (btn.hasAttribute('data-fp-add-item')) {
+    const defIcon = (navIcons[0] && navIcons[0].name) || 'link';
+    flipPanels[pi].items.push({ icon: defIcon, text: '新条目', href: '' });
+    renderFlipPanels();
+  }
+});
+$('flipAddPanel').addEventListener('click', () => {
+  hasFlipRow = true;
+  const defIcon = (navIcons[0] && navIcons[0].name) || 'link';
+  flipPanels.push({ label: 'PANEL', items: [{ icon: defIcon, text: '新条目', href: '' }] });
+  renderFlipPanels();
+});
+
 // 左侧目录 scrollspy
 const tocLinks = [...document.querySelectorAll('.toc a')];
 const io = new IntersectionObserver((entries) => {
@@ -315,13 +507,20 @@ window.addEventListener('message', (e) => {
       const pg = (v.pages ?? {})[k];
       if (pg) {
         $('pg_' + k + '_title').value = pg.title ?? '';
+        if (k !== 'notFound' && $('pg_' + k + '_titleEn')) $('pg_' + k + '_titleEn').value = pg.titleEn ?? '';
         $('pg_' + k + '_description').value = pg.description ?? '';
       }
     }
+    hasFlipRow = !!v.flipRow;
+    $('flipInterval').value = v.flipRow ? String(v.flipRow.interval ?? 3000) : '3000';
+    setFlipPanels(v.flipRow ? v.flipRow.panels : []);
     // 文件值打底;草稿只在文件没变过时恢复,否则以文件为准
     const restored = restoreStateIfFresh(JSON.stringify(v));
     if (restored && $('socialLinksJson').value) {
       try { setNavLinks(JSON.parse($('socialLinksJson').value)); } catch { /* 保持文件值 */ }
+    }
+    if (restored && hasFlipRow && $('flipRowJson').value) {
+      try { setFlipPanels(JSON.parse($('flipRowJson').value)); } catch { /* 保持文件值 */ }
     }
     THUMBS.forEach(bindThumb);
   } else if (msg.type === 'imagePicked') {
@@ -347,6 +546,8 @@ $('submit').addEventListener('click', () => {
   showError('');
   const navIssue = navError();
   if (navIssue) return showError(navIssue);
+  const flipIssue = flipRowError();
+  if (flipIssue) return showError(flipIssue);
   const values = {};
   for (const f of PLAIN) values[f] = $(f).value.trim();
   values.socialLinks = navLinks.map((l) => ({ label: l.label.trim(), href: l.href.trim(), icon: l.icon.trim() }));
@@ -354,9 +555,29 @@ $('submit').addEventListener('click', () => {
   values.pages = {};
   for (const k of PAGES) {
     if (k !== 'notFound' && $('bd_' + k)) values.backdrops[k] = $('bd_' + k).value.trim();
-    values.pages[k] = {
-      title: $('pg_' + k + '_title').value.trim(),
-      description: $('pg_' + k + '_description').value.trim(),
+    values.pages[k] = k === 'notFound'
+      ? {
+          title: $('pg_' + k + '_title').value.trim(),
+          description: $('pg_' + k + '_description').value.trim(),
+        }
+      : {
+          title: $('pg_' + k + '_title').value.trim(),
+          titleEn: $('pg_' + k + '_titleEn').value.trim(),
+          description: $('pg_' + k + '_description').value.trim(),
+        };
+  }
+  if (hasFlipRow) {
+    values.flipRow = {
+      interval: Number($('flipInterval').value),
+      panels: flipPanels.map((p) => ({
+        label: String(p.label || '').trim(),
+        items: (p.items || []).map((it) => {
+          const href = String(it.href || '').trim();
+          return href
+            ? { icon: String(it.icon || '').trim(), text: String(it.text || '').trim(), href }
+            : { icon: String(it.icon || '').trim(), text: String(it.text || '').trim() };
+        }),
+      })),
     };
   }
   $('submit').disabled = true;
@@ -371,14 +592,15 @@ vscode.postMessage({ type: 'ready' });
 let panel: vscode.WebviewPanel | undefined;
 let profile: ReturnType<typeof getProfile> | undefined;
 
+export function createSiteConfigHtml(badge = '', cspSource = ''): string {
+  return pageShell('站点信息', body(), script(), cspSource, badge);
+}
+
 function renderShell(): void {
   if (!panel || !profile) return;
-  panel.webview.html = pageShell(
-    '站点信息',
-    body(),
-    script(),
-    panel.webview.cspSource,
+  panel.webview.html = createSiteConfigHtml(
     profile.dir.split(/[\\/]/).pop() ?? '',
+    panel.webview.cspSource,
   );
 }
 
