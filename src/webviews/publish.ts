@@ -77,7 +77,7 @@ function script(): string {
 let repos = [];
 let currentRoot = '';
 let files = [];
-// 文章级提交的预选范围:{ file: 文章的仓库相对路径, dirs: 实际使用的图片目录 }; 空为全局面板
+// 文章级提交的预选范围:{ file: 文章的仓库相对路径, dirs: 图片与演示子目录, files: 精确关联演示文件 }; 空为全局面板
 let currentFocus = null;
 
 function esc(s) {
@@ -95,7 +95,8 @@ function chipTitle(xy) {
 function isFocused(f) {
   if (!currentFocus) return true;
   const dirs = currentFocus.dirs || (currentFocus.dir ? [currentFocus.dir] : []);
-  return f.file === currentFocus.file || dirs.some((dir) => f.file.startsWith(dir));
+  const files = currentFocus.files || [];
+  return f.file === currentFocus.file || files.includes(f.file) || dirs.some((dir) => f.file.startsWith(dir));
 }
 function renderRepos() {
   const sel = $('repoSel');
@@ -139,7 +140,7 @@ function renderFiles() {
   if (currentFocus) {
     fh.style.display = '';
     fh.textContent = focusedCount
-      ? '已勾选当前文章与其图片,其余变更未选'
+      ? '已勾选当前文章及其关联图片/HTML 演示,其余变更未选'
       : '当前文章没有未提交的变更,可手动勾选其他文件';
   } else {
     fh.style.display = 'none';
@@ -240,12 +241,18 @@ vscode.postMessage({ type: 'ready' });
 let panel: vscode.WebviewPanel | undefined;
 /** 表单打开那一刻锁定的档案,提交前校验未切换(与其他表单同一守卫) */
 let openedProfile: ProfileInfo | undefined;
-/** 文章级提交的预选范围(当前文章 + 它的图片目录);从控制台进入为空 */
+/** 文章级提交的预选范围(当前文章 + 图片目录 + HTML 演示文件/专属目录);从控制台进入为空 */
 export interface PublishFocus {
   file: string;
   imageDirs: string[];
+  demoDirs?: string[];
+  demoFiles?: string[];
 }
 let pendingFocus: PublishFocus | undefined;
+
+export function createPublishHtml(badge = ''): string {
+  return pageShell('提交更改', body(), script(), '', badge);
+}
 
 export function openPublish(focus?: PublishFocus): void {
   if (panel) {
@@ -277,7 +284,7 @@ export function openPublish(focus?: PublishFocus): void {
     panel = undefined;
     openedProfile = undefined;
   });
-  panel.webview.html = pageShell('提交更改', body(), script(), '', path.basename(profile.dir));
+  panel.webview.html = createPublishHtml(path.basename(profile.dir));
   panel.webview.onDidReceiveMessage(async (msg) => {
     if (!panel) return;
     try {
@@ -347,16 +354,27 @@ function sendInit(p: vscode.WebviewPanel, profileDir: string): void {
 
 function sendStatus(p: vscode.WebviewPanel, root: string): void {
   if (!root) return;
-  // 文章级提交:把文章与其图片目录换算成该仓库的相对路径,交给面板做预选;
+  // 文章级提交:把文章、图片目录与关联 HTML 演示换算成该仓库的相对路径,交给面板做预选;
   // 目标仓库不包含这些路径时(用户切到了别的仓库)自然落空,退回全选
-  let focus: { file: string | null; dirs: string[] } | null = null;
+  let focus: { file: string | null; dirs: string[]; files: string[] } | null = null;
   if (pendingFocus) {
     const relFile = relInRepo(root, pendingFocus.file);
-    const relDirs = pendingFocus.imageDirs
-      .map((dir) => relInRepo(root, dir))
-      .filter((dir): dir is string => !!dir)
-      .map((dir) => dir + '/');
-    if (relFile || relDirs.length) focus = { file: relFile, dirs: relDirs };
+    const relDirs = [
+      ...new Set(
+        [...pendingFocus.imageDirs, ...(pendingFocus.demoDirs ?? [])]
+          .map((dir) => relInRepo(root, dir))
+          .filter((dir): dir is string => !!dir)
+          .map((dir) => dir + '/'),
+      ),
+    ];
+    const relFiles = [
+      ...new Set(
+        (pendingFocus.demoFiles ?? [])
+          .map((file) => relInRepo(root, file))
+          .filter((file): file is string => !!file),
+      ),
+    ];
+    if (relFile || relDirs.length || relFiles.length) focus = { file: relFile, dirs: relDirs, files: relFiles };
   }
   p.webview.postMessage({ type: 'status', root, files: statusFiles(root), focus });
 }

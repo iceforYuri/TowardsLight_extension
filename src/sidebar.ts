@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { listPosts, parsePost, PostMeta, readCategories, updatePostMeta } from './core';
-import { articleImageDir, articleImageDirs, articleImageRef, copyImageIn } from './core/images';
+import { articleAssets, articleImageDir, articleImageRef, copyImageIn } from './core/images';
 import { generateSummary } from './ai';
 import { detectRepos } from './git';
 import { listServers, onDidChangeServers } from './preview';
@@ -76,11 +76,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           const file = this.activeFile;
           openPostEditor(() => this.refresh(), file);
         } else if (msg.type === 'publishPost' && this.activeFile) {
-          // 文章级提交:打开提交面板,预选当前文章与它的图片目录
+          // 文章级提交:打开提交面板,预选当前文章与关联图片/HTML 演示
           const file = this.activeFile;
           const p = getProfile();
           const meta = parsePost(file);
-          openPublish({ file, imageDirs: articleImageDirs(p.postsDir, file, meta.cover) });
+          const assets = articleAssets(p.postsDir, file, meta.cover);
+          openPublish({
+            file,
+            imageDirs: assets.imageDirs,
+            demoDirs: assets.demoDirs,
+            demoFiles: assets.demoFiles,
+          });
         } else if (msg.type === 'aiSummary' && this.activeFile) {
           await this.handleAiSummary();
         } else if (msg.type === 'pickCover' && this.activeFile) {
@@ -439,7 +445,7 @@ ${COMBO_CSS}
   </div>
   <div class="p-actions">
     <button class="play" id="pSave">保存</button>
-    <button class="ghost" id="pPublish" style="width:auto;margin-top:0" title="把当前文章与它的图片提交进 git">提交…</button>
+    <button class="ghost" id="pPublish" style="width:auto;margin-top:0" title="把当前文章与它的图片、HTML 演示提交进 git">提交…</button>
     <button class="ghost" id="pFull" style="width:auto;margin-top:0">完整编辑…</button>
   </div>
   <div class="p-hint">保存会同时更新 updatedDate;正文请在编辑器里写。</div>

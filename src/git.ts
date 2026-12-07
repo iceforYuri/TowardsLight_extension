@@ -83,7 +83,7 @@ export interface ChangedFile {
 
 /** 工作区变更清单;关掉 rename 识别,保证每条记录都是「XY path」单路径 */
 export function statusFiles(root: string): ChangedFile[] {
-  const res = runGit(root, ['-c', 'status.renames=false', 'status', '--porcelain', '-z']);
+  const res = runGit(root, ['-c', 'status.renames=false', 'status', '--porcelain', '-z', '-uall']);
   if (!res.ok) return [];
   const out: ChangedFile[] = [];
   for (const rec of res.stdout.split('\0')) {
@@ -95,46 +95,152 @@ export function statusFiles(root: string): ChangedFile[] {
 
 const PROMPT_TEXT_EXTENSIONS = new Set([
   '.md', '.mdx', '.txt', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '.jsonc',
-  '.css', '.scss', '.astro', '.yml', '.yaml', '.toml', '.html', '.svg',
+  '.css', '.scss', '.astro', '.yml', '.yaml', '.toml', '.html', '.htm', '.svg',
 ]);
 
-/** 给模型的改动上下文：只取本次选中的文件；未跟踪文本文件直接补正文，避免只剩文件名。 */
+const ASSET_TEXT_EXTENSIONS = new Set(['.html', '.htm', '.svg']);
+
+function isAssetTextFile(file: string): boolean {
+  return ASSET_TEXT_EXTENSIONS.has(path.extname(file).toLowerCase());
+}
+
+/** 为新增的 HTML/SVG 资源生成紧凑摘要,避免 CSS/script 样板挤占正文预算 */
+function summarizeAssetText(file: string, raw: string, budget: number): string {
+  const norm = raw.replace(/\r\n/g, '\n').trim();
+  if (!norm || budget <= 0) return '';
+  const ext = path.extname(file).toLowerCase();
+  const parts: string[] = [];
+
+  if (ext === '.html' || ext === '.htm') {
+    const title = norm.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/g, ' ').trim();
+    if (title) parts.push(`标题: ${title}`);
+
+    const headings: string[] = [];
+    for (const m of norm.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)) {
+      const h = m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (h) headings.push(h);
+      if (headings.length >= 3) break;
+    }
+    if (headings.length) parts.push(`小节: ${headings.join(' / ')}`);
+
+    const bodySource = norm.match(/<body[^>]*>([\s\S]*?)<\/body>/i)?.[1] ?? norm;
+    const textPreview = bodySource
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 300);
+    if (textPreview) parts.push(`文本预览: ${textPreview}`);
+  } else if (ext === '.svg') {
+    const title = norm.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/g, ' ').trim();
+    if (title) parts.push(`标题: ${title}`);
+    const labels: string[] = [];
+    for (const m of norm.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/gi)) {
+      const t = m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (t) labels.push(t);
+      if (labels.length >= 8) break;
+    }
+    if (labels.length) parts.push(`文本元素: ${labels.join(' | ')}`);
+  }
+
+  let out = parts.length ? parts.join('\n') : norm;
+  if (out.length > budget) out = out.slice(0, budget) + '\n…(资源摘要已截断)';
+  return out;
+}
+
+/** 给模型的改动上下文：优先保障文章/配置等主改动，HTML/SVG 演示资源放在其后以摘要形式补充。 */
 export function diffForPrompt(root: string, files?: string[], max = 8000): string {
   const selected = files?.map((f) => f.replace(/\\/g, '/'));
   const wanted = selected?.length ? new Set(selected) : null;
-  const pathArgs = selected?.length ? selected : [];
-  let res = runGit(root, ['diff', 'HEAD', '--', ...pathArgs]);
-  if (!res.ok) res = runGit(root, ['diff', '--cached', '--', ...pathArgs]);
-  let tracked = res.ok ? res.stdout.trim() : '';
+  const allStatus = statusFiles(root);
+  const trackedPool = selected?.length
+    ? selected
+    : allStatus.filter((f) => f.xy !== '??').map((f) => f.file);
 
-  const untracked = statusFiles(root).filter(
+  const primaryPaths = trackedPool.filter((f) => !isAssetTextFile(f));
+  const assetPaths = trackedPool.filter((f) => isAssetTextFile(f));
+
+  const runDiff = (paths: string[]): string => {
+    if (!paths.length) return '';
+    let res = runGit(root, ['diff', 'HEAD', '--', ...paths]);
+    if (!res.ok) res = runGit(root, ['diff', '--cached', '--', ...paths]);
+    return res.ok ? res.stdout.trim() : '';
+  };
+
+  const primaryTrackedRaw = runDiff(primaryPaths);
+  const assetTrackedRaw = runDiff(assetPaths);
+
+  const untracked = allStatus.filter(
     (f) => f.xy === '??' && (!wanted || wanted.has(f.file)),
   );
-  const excerpts: string[] = [];
-  const textFiles = untracked.filter((f) => PROMPT_TEXT_EXTENSIONS.has(path.extname(f.file).toLowerCase()));
-  const perFile = textFiles.length ? Math.max(800, Math.floor((max * 0.45) / textFiles.length)) : 0;
-  for (const f of textFiles) {
+  const readUntracked = (f: ChangedFile): string | null => {
     const full = path.resolve(root, f.file);
     const rel = path.relative(root, full);
-    if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
     try {
       const stat = fs.statSync(full);
-      if (!stat.isFile() || stat.size > 512 * 1024) continue;
-      let content = fs.readFileSync(full, 'utf8').replace(/\r\n/g, '\n').trim();
-      if (!content) continue;
-      if (content.length > perFile) content = content.slice(0, perFile) + '\n…(新增文件内容已截断)';
-      excerpts.push(`--- 新增文件 ${f.file} ---\n${content}`);
+      if (!stat.isFile() || stat.size > 512 * 1024) return null;
+      const content = fs.readFileSync(full, 'utf8').replace(/\r\n/g, '\n').trim();
+      return content || null;
     } catch {
-      /* 文件在读取前后消失时忽略，status 仍会记录路径 */
+      return null;
     }
+  };
+
+  const untrackedText = untracked.filter((f) => PROMPT_TEXT_EXTENSIONS.has(path.extname(f.file).toLowerCase()));
+  const primaryDocs = untrackedText
+    .filter((f) => !isAssetTextFile(f.file))
+    .map((f) => ({ file: f.file, content: readUntracked(f) }))
+    .filter((x): x is { file: string; content: string } => x.content !== null);
+  const assetDocs = untrackedText
+    .filter((f) => isAssetTextFile(f.file))
+    .map((f) => ({ file: f.file, content: readUntracked(f) }))
+    .filter((x): x is { file: string; content: string } => x.content !== null);
+
+  const hasAssets = !!assetTrackedRaw || assetDocs.length > 0;
+  const assetReserve = hasAssets ? Math.min(1800, Math.floor(max * 0.25)) : 0;
+  const primaryLimit = Math.max(0, max - assetReserve);
+
+  const primaryDocNeed = primaryDocs.reduce((sum, d) => sum + d.content.length + 48, 0);
+  const primaryTrackedCap = primaryDocs.length
+    ? Math.max(Math.min(1200, Math.floor(primaryLimit * 0.55)), primaryLimit - Math.min(primaryDocNeed, Math.floor(primaryLimit * 0.5)))
+    : primaryLimit;
+  const primaryTrackedPart =
+    primaryTrackedRaw.length > primaryTrackedCap
+      ? primaryTrackedRaw.slice(0, primaryTrackedCap) + '\n…(diff 已截断)'
+      : primaryTrackedRaw;
+
+  const remPrimary = Math.max(0, primaryLimit - (primaryTrackedPart ? primaryTrackedPart.length + 2 : 0));
+  const perPrimary = primaryDocs.length ? Math.max(160, Math.floor(remPrimary / primaryDocs.length) - 48) : 0;
+  const primaryExcerpts = primaryDocs.map((d) => {
+    const body = d.content.length > perPrimary ? d.content.slice(0, perPrimary) + '\n…(新增文件内容已截断)' : d.content;
+    return `--- 新增文件 ${d.file} ---\n${body}`;
+  });
+  let primaryText = [primaryTrackedPart, ...primaryExcerpts].filter(Boolean).join('\n\n');
+  if (primaryText.length > primaryLimit) {
+    primaryText = primaryText.slice(0, primaryLimit) + '\n…(主改动已截断)';
   }
 
-  if (excerpts.length) {
-    const trackedBudget = Math.max(1200, Math.floor(max * 0.55));
-    if (tracked.length > trackedBudget) tracked = tracked.slice(0, trackedBudget) + '\n…(diff 已截断)';
-    tracked = [tracked, ...excerpts].filter(Boolean).join('\n\n');
-  }
-  return tracked.length > max ? tracked.slice(0, max) + '\n…(改动内容已截断)' : tracked;
+  const assetBudget = Math.max(0, max - (primaryText ? primaryText.length + 2 : 0));
+  const assetTrackedCap = assetDocs.length ? Math.floor(assetBudget * 0.45) : assetBudget;
+  const assetTrackedPart =
+    assetTrackedRaw.length > assetTrackedCap
+      ? assetTrackedRaw.slice(0, assetTrackedCap) + '\n…(资源 diff 已截断)'
+      : assetTrackedRaw;
+
+  const remAsset = Math.max(0, assetBudget - (assetTrackedPart ? assetTrackedPart.length + 2 : 0));
+  const perAsset = assetDocs.length ? Math.max(120, Math.floor(remAsset / assetDocs.length) - 48) : 0;
+  const assetExcerpts = assetDocs
+    .map((d) => {
+      const summary = summarizeAssetText(d.file, d.content, perAsset);
+      return summary ? `--- 新增资源 ${d.file} ---\n${summary}` : '';
+    })
+    .filter(Boolean);
+
+  const out = [primaryText, assetTrackedPart, ...assetExcerpts].filter(Boolean).join('\n\n');
+  return out.length > max ? out.slice(0, max) + '\n…(改动内容已截断)' : out;
 }
 /** 最近 n 条提交标题,作为 AI 生成提交信息的风格样例;空仓库返回 [] */
 export function recentLog(root: string, n = 10): string[] {

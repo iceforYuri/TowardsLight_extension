@@ -443,6 +443,59 @@ const articleDirs = core.articleImageDirs(assetPosts, assetArticle);
 assert.ok(articleDirs.includes(customAssetDir), 'articleImageDirs follows the referenced image directory');
 assert.ok(articleDirs.includes(core.articleImageDir(assetPosts, 'graphpfn-reading-notes')), 'articleImageDirs keeps the default image directory fallback');
 ok('copyImageIn 撞名加后缀、源文件保留、引用路径正确');
+
+// ── HTML 演示资源解析 ──
+const demoPosts = path.join(imgTmp, 'demo-posts');
+fs.mkdirSync(path.join(demoPosts, 'demos', 'short-dir'), { recursive: true });
+fs.mkdirSync(path.join(demoPosts, 'demos', 'graph-notes'), { recursive: true });
+fs.writeFileSync(path.join(demoPosts, 'demos', 'softmax-demo.html'), '<h1>Softmax</h1>');
+fs.writeFileSync(path.join(demoPosts, 'demos', 'other-flat.html'), '<h1>Other</h1>');
+fs.writeFileSync(path.join(demoPosts, 'demos', 'short-dir', 'panel.htm'), '<h1>Panel</h1>');
+const demoMd = [
+  '---',
+  'title: Demo Test',
+  '---',
+  '````md',
+  '```html demo src="./demos/inside-outer-fence.html"',
+  '```',
+  '````',
+  '```html',
+  '<div>not a demo</div>',
+  '```',
+  '```html demo src="./demos/softmax-demo.html" title="Softmax"',
+  '```',
+  '~~~html demo src=demos/short-dir/panel.htm title=Panel',
+  '~~~',
+  '```html demo src="https://example.com/evil.html"',
+  '```',
+  '```html demo src="../escape.html"',
+  '```',
+].join('\n');
+const demoArticle = path.join(demoPosts, 'graph-notes.md');
+fs.writeFileSync(demoArticle, demoMd);
+const srcs = core.extractHtmlDemoSrcs(demoMd);
+assert.deepEqual(srcs, [
+  './demos/softmax-demo.html',
+  'demos/short-dir/panel.htm',
+  'https://example.com/evil.html',
+  '../escape.html',
+]);
+const assets = core.articleAssets(demoPosts, demoArticle);
+assert.ok(assets.demoFiles.includes(path.join(demoPosts, 'demos', 'softmax-demo.html')), '平铺 demo 精确收录');
+assert.ok(assets.demoFiles.includes(path.join(demoPosts, 'demos', 'short-dir', 'panel.htm')), '短目录 .htm 与 ~~~ 围栏支持');
+assert.ok(!assets.demoFiles.some((f) => f.includes('inside-outer-fence')), '嵌套示例代码块中的 demo 不误识别');
+assert.ok(!assets.demoFiles.some((f) => f.includes('evil') || f.includes('escape')), '远程或越界路径被拦截');
+assert.ok(!assets.demoDirs.includes(path.join(demoPosts, 'demos')), '平铺引用不得把整个 demos/ 根目录加入 demoDirs');
+assert.ok(assets.demoDirs.includes(path.join(demoPosts, 'demos', 'short-dir')), '短目录子文件夹进入 demoDirs');
+assert.ok(assets.demoDirs.includes(core.articleDemoDir(demoPosts, 'graph-notes')), '保留默认 demos/<slug>/ 兜底目录');
+const guideFile = path.join(SHOWCASE, 'posts', 'html-demo-guide.md');
+const guideAssets = core.articleAssets(path.join(SHOWCASE, 'posts'), guideFile);
+assert.equal(guideAssets.demoFiles.length, 0, 'html-demo-guide 的 ````markdown 示例代码不误算作外置演示');
+const galleryFile = path.join(SHOWCASE, 'posts', 'code-highlight-gallery.md');
+const galleryAssets = core.articleAssets(path.join(SHOWCASE, 'posts'), galleryFile);
+assert.ok(galleryAssets.demoFiles.includes(path.join(SHOWCASE, 'posts', 'demos', 'softmax-demo.html')));
+assert.ok(!galleryAssets.demoDirs.includes(path.join(SHOWCASE, 'posts', 'demos')));
+ok('articleAssets 精确解析外置 HTML 演示(.html/.htm/子目录/平铺防误选)');
 fs.rmSync(imgTmp, { recursive: true, force: true });
 
 fs.rmSync(tmp, { recursive: true, force: true });
@@ -496,6 +549,10 @@ assert.equal(core.normalizeCommitMessage('  "docs: 加文档"  '), 'docs: 加文
 assert.equal(core.normalizeCommitMessage('a\n\n\n\nb'), 'a\n\nb', '收敛连续空行');
 assert.equal(core.localCommitFallback(['posts/a.md', 'posts/b.md']), '更新 2 篇文章');
 assert.equal(core.localCommitFallback(['posts/a.md']), '更新 a.md');
+assert.equal(
+  core.localCommitFallback(['posts/llm.md', 'posts/demos/llm/01.html', 'posts/image/llm/fig.png']),
+  '更新 llm.md 及 2 个关联资源',
+);
 assert.equal(core.localCommitFallback(['site.ts', 'links.ts']), 'chore: 更新 2 个文件');
 assert.equal(core.localCommitFallback([]), 'chore: 更新');
 ok('提交信息:提示词/归一化/本地兜底');

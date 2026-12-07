@@ -2,6 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const IMAGE_EXTS = ['svg', 'png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'] as const;
+export const DEMO_EXTS = ['html', 'htm'] as const;
+
+export interface ArticleAssets {
+  imageDirs: string[];
+  demoDirs: string[];
+  demoFiles: string[];
+}
 
 /**
  * 复制图片进目标目录;撞名自动加 -2/-3 后缀(不覆盖,正文可能正引用旧图)。
@@ -26,6 +33,21 @@ export function articleImageDir(postsDir: string, slug: string): string {
   return path.join(postsDir, 'image', slug);
 }
 
+/** 文章级 HTML 演示目录:posts/demos/<文章名>/ */
+export function articleDemoDir(postsDir: string, slug: string): string {
+  return path.join(postsDir, 'demos', slug);
+}
+
+/** 文章级 HTML 演示相对引用:./demos/<文章名>/<文件> */
+export function articleDemoRef(slug: string, fileName: string): string {
+  return `./demos/${slug}/${fileName}`;
+}
+
+function isStrictInside(parentDir: string, targetPath: string): boolean {
+  const rel = path.relative(path.resolve(parentDir), path.resolve(targetPath));
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
 function resolveArticleImageDir(articleFile: string, ref: string): string | null {
   let target = ref.trim();
   if (!target || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) return null;
@@ -36,6 +58,108 @@ function resolveArticleImageDir(articleFile: string, ref: string): string | null
     return null;
   }
   return path.dirname(path.resolve(path.dirname(articleFile), target));
+}
+
+/**
+ * 提取 Markdown 中 `html demo` 围栏代码块声明的 `src` 属性。
+ * 规则与博客构建插件 remark-html-demo.mjs 对齐:支持 ``` 与 ~~~、双引号/单引号/无引号属性。
+ */
+export function extractHtmlDemoSrcs(markdown: string): string[] {
+  const lines = markdown.split(/\r?\n/);
+  const srcs: string[] = [];
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+
+  for (const line of lines) {
+    if (!inFence) {
+      const open = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+      if (!open) continue;
+      const char = open[1][0];
+      const info = open[2] ?? '';
+      // CommonMark: 反引号围栏的 info 字符串不能再包含反引号
+      if (char === '`' && info.includes('`')) continue;
+      inFence = true;
+      fenceChar = char;
+      fenceLen = open[1].length;
+
+      const langMatch = info.match(/^\s*([^\s]+)(?:\s+([\s\S]*))?$/);
+      if (langMatch && langMatch[1].toLowerCase() === 'html' && langMatch[2] && /^\s*demo(?:\s+|$)/i.test(langMatch[2])) {
+        const rest = langMatch[2].replace(/^\s*demo(?:\s+|$)/i, '');
+        const attrRe = /([a-zA-Z_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+))/g;
+        let m: RegExpExecArray | null;
+        while ((m = attrRe.exec(rest)) !== null) {
+          if (m[1].toLowerCase() === 'src') {
+            const val = (m[2] ?? m[3] ?? m[4] ?? '').trim();
+            if (val) srcs.push(val);
+            break;
+          }
+        }
+      }
+    } else if (new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`).test(line)) {
+      inFence = false;
+    }
+  }
+  return srcs;
+}
+
+/** 校验并解析文章引用的外置 .html/.htm 路径;不要求文件存在(删除改动也能选中) */
+function resolveArticleDemoFile(postsDir: string, articleFile: string, ref: string): string | null {
+  const trimmed = ref.trim();
+  if (
+    !trimmed ||
+    /^(?:https?:)?\/\//i.test(trimmed) ||
+    /^(?:data|file|javascript):/i.test(trimmed) ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('\\') ||
+    /^[A-Za-z]:/.test(trimmed) ||
+    path.isAbsolute(trimmed)
+  ) {
+    return null;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    !decoded ||
+    decoded.startsWith('/') ||
+    decoded.startsWith('\\') ||
+    /^[A-Za-z]:/.test(decoded) ||
+    path.isAbsolute(decoded)
+  ) {
+    return null;
+  }
+  const articleDir = path.dirname(articleFile);
+  const absPath = path.resolve(articleDir, decoded);
+  if (!isStrictInside(articleDir, absPath) || !isStrictInside(postsDir, absPath)) {
+    return null;
+  }
+  if (!/\.html?$/i.test(absPath)) return null;
+  return absPath;
+}
+
+/** 提取单篇文章引用的所有合法本地 HTML 演示文件路径(去重) */
+export function articleDemoFiles(postsDir: string, articleFile: string): string[] {
+  let text = '';
+  try {
+    text = fs.readFileSync(articleFile, 'utf8');
+  } catch {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const src of extractHtmlDemoSrcs(text)) {
+    const abs = resolveArticleDemoFile(postsDir, articleFile, src);
+    if (!abs) continue;
+    const key = abs.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(abs);
+  }
+  return out;
 }
 
 /**
@@ -69,6 +193,26 @@ export function articleImageDirs(postsDir: string, articleFile: string, cover?: 
     dirs.add(dir);
   }
   return [...dirs];
+}
+
+/**
+ * 解析单篇文章关联的图片目录与 HTML 演示资源:
+ * - demoFiles 按精确引用文件收录(避免平铺在 posts/demos/ 下时误选其他文章的演示);
+ * - demoDirs 仅收录约定专属目录 posts/demos/<slug>/ 与 posts/demos/ 下的严格子目录。
+ */
+export function articleAssets(postsDir: string, articleFile: string, cover?: string): ArticleAssets {
+  const imageDirs = articleImageDirs(postsDir, articleFile, cover);
+  const demoFiles = articleDemoFiles(postsDir, articleFile);
+  const demoRoot = path.resolve(postsDir, 'demos');
+  const slug = path.basename(articleFile).replace(/\.md$/i, '');
+  const demoDirs = new Set<string>([articleDemoDir(postsDir, slug)]);
+  for (const file of demoFiles) {
+    const dir = path.dirname(file);
+    if (isStrictInside(demoRoot, dir)) {
+      demoDirs.add(dir);
+    }
+  }
+  return { imageDirs, demoDirs: [...demoDirs], demoFiles };
 }
 
 /** 文章级引用(相对文章 .md):image/<文章名>/<文件> */

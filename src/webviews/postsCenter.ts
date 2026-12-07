@@ -410,7 +410,7 @@ export function openPostsCenter(): void {
         const files: string[] = msg.files ?? [];
         if (!files.length) return;
         const ok = await vscode.window.showWarningMessage(
-          `删除 ${files.length} 篇文章?移入系统回收站,可恢复;引用它们的图片不动。`,
+          `删除 ${files.length} 篇文章?移入系统回收站,可恢复;引用它们的图片与 HTML 演示文件不动。`,
           { modal: true },
           '删除',
         );

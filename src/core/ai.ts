@@ -126,8 +126,16 @@ export function localCommitFallback(files: string[]): string {
   const n = files.length;
   if (!n) return 'chore: 更新';
   const base = (f: string) => f.split('/').pop() ?? f;
-  const posts = files.filter((f) => /(^|\/)posts?\/[^/]+\.mdx?$/i.test(f)).length;
+  const isPost = (f: string) => /(^|\/)posts?\/(?!image\/|demos\/).*\.mdx?$/i.test(f);
+  const postFiles = files.filter(isPost);
+  const posts = postFiles.length;
   if (posts === n) return n === 1 ? `更新 ${base(files[0])}` : `更新 ${n} 篇文章`;
+  const allPostOrAsset = files.every((f) => isPost(f) || /(^|\/)posts\/(?:image|demos)\//i.test(f));
+  if (posts >= 1 && allPostOrAsset) {
+    return posts === 1
+      ? `更新 ${base(postFiles[0])} 及 ${n - 1} 个关联资源`
+      : `更新 ${posts} 篇文章及关联资源`;
+  }
   if (n === 1) return `更新 ${base(files[0])}`;
   return `chore: 更新 ${n} 个文件`;
 }
