@@ -486,20 +486,20 @@ export function openLinkForm(): void {
         deleteLink(prof.linksFile, msg.key);
         p.webview.postMessage({ type: 'saved', text: '链接已删除' });
       } else if (msg.type === 'deleteGroup') {
-        const links = readLinks(profile.linksFile).filter((l) => l.group === msg.id);
+        const links = readLinks(prof.linksFile).filter((l) => l.group === msg.id);
         if (links.length) throw new Error(`分组里还有 ${links.length} 条链接,不能删除`);
-        deleteGroup(profile.linksFile, msg.id);
-        panel.webview.postMessage({ type: 'saved', text: '分组已删除' });
+        deleteGroup(prof.linksFile, msg.id);
+        p.webview.postMessage({ type: 'saved', text: '分组已删除' });
       } else if (msg.type === 'updateGroup') {
         if (!msg.patch?.label) throw new Error('显示名不能为空');
-        updateGroup(profile.linksFile, msg.id, msg.patch);
-        panel.webview.postMessage({ type: 'saved', text: '分组已更新' });
+        updateGroup(prof.linksFile, msg.id, msg.patch);
+        p.webview.postMessage({ type: 'saved', text: '分组已更新' });
       } else if (msg.type === 'addGroup') {
         const g = msg.value;
         if (!/^[a-z0-9][a-z0-9-]*$/.test(g.id)) throw new Error('分组 id 只能是小写字母、数字和连字符');
         if (!g.label) throw new Error('显示名不能为空');
-        addGroup(profile.linksFile, g);
-        panel.webview.postMessage({ type: 'saved', text: '分组已添加' });
+        addGroup(prof.linksFile, g);
+        p.webview.postMessage({ type: 'saved', text: '分组已添加' });
       } else if (msg.type === 'save') {
         const v = msg.value;
         if (!v.title) throw new Error('名称不能为空');
@@ -508,11 +508,11 @@ export function openLinkForm(): void {
         if (!v.group) throw new Error('分组不能为空');
         if (v.home) {
           const key = msg.mode === 'edit' ? msg.key : '';
-          const homeCount = readLinks(profile.linksFile).filter((l) => l.home && l.href !== key).length;
+          const homeCount = readLinks(prof.linksFile).filter((l) => l.home && l.href !== key).length;
           if (homeCount >= 3) throw new Error('首页展示最多 3 个:先在别的链接上取消「首页展示」');
         }
         if (msg.mode === 'edit') {
-          updateLink(profile.linksFile, msg.key, {
+          updateLink(prof.linksFile, msg.key, {
             href: v.href,
             title: v.title,
             description: v.description,
@@ -524,12 +524,12 @@ export function openLinkForm(): void {
             home: v.home,
           });
         } else {
-          if (readLinks(profile.linksFile).some((l) => l.href === v.href)) {
+          if (readLinks(prof.linksFile).some((l) => l.href === v.href)) {
             throw new Error('已存在同 URL 的链接(URL 是 key,不可重复)');
           }
-          addLink(profile.linksFile, v);
+          addLink(prof.linksFile, v);
         }
-        panel.webview.postMessage({ type: 'saved', text: msg.mode === 'edit' ? '链接已更新' : '链接已添加' });
+        p.webview.postMessage({ type: 'saved', text: msg.mode === 'edit' ? '链接已更新' : '链接已添加' });
       }
     } catch (e) {
       fail(e);

@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as vscode from 'vscode';
+import { resolveProfileImagePath } from './core/images';
 import { ProfileInfo, resolveProfile } from './core/profile';
 
 export function workspaceRoot(): string {
@@ -145,23 +146,22 @@ export function guard<T extends unknown[]>(fn: (...args: T) => unknown): (...arg
 }
 
 /**
- * 把 site.ts 里的图片引用解析成 webview 可用的 URI(用于表单缩略图)。
- * /images/ 开头 → 档案 imagesDir;image/ 开头 → postsDir 下的文章级相对路径。
+ * 把 site.ts 或文章 frontmatter 里的图片引用解析成 webview 可用的 URI(用于表单缩略图)。
+ * /images/ 开头 → 档案 imagesDir;image/ 或 ./image/ 开头 → postsDir 下的文章级相对路径。
  * 解析不到或文件不存在返回 null。
  */
 export function resolveImageUri(
   webview: vscode.Webview,
   profile: ProfileInfo,
   ref: string,
+  articleFile?: string,
 ): string | null {
-  let file: string | null = null;
-  if (ref.startsWith('/images/') && profile.imagesDir) {
-    const rel = path.resolve(profile.imagesDir, ref.slice('/images/'.length));
-    if (rel.startsWith(path.resolve(profile.imagesDir))) file = rel;
-  } else if (ref.startsWith('image/')) {
-    const abs = path.resolve(profile.postsDir, ref);
-    if (abs.startsWith(path.resolve(profile.postsDir))) file = abs;
+  const file = resolveProfileImagePath(profile, ref, articleFile);
+  if (!file) return null;
+  try {
+    if (!fs.statSync(file).isFile()) return null;
+  } catch {
+    return null;
   }
-  if (!file || !fs.existsSync(file)) return null;
   return webview.asWebviewUri(vscode.Uri.file(file)).toString();
 }

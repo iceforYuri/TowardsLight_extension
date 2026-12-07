@@ -318,7 +318,7 @@ export function openPostEditor(refreshPosts: () => void, file?: string): void {
         categories,
         tags,
         covers: listImages(prof.imagesDir),
-        post: editFile ? { ...parsePost(editFile), slug: path.basename(editFile, '.md') } : undefined,
+        post: editFile ? parsePost(editFile, prof.postsDir) : undefined,
       });
       return;
     }
@@ -326,7 +326,7 @@ export function openPostEditor(refreshPosts: () => void, file?: string): void {
       p.webview.postMessage({
         type: 'imageUri',
         field: msg.field,
-        uri: resolveImageUri(p.webview, prof, msg.value),
+        uri: resolveImageUri(p.webview, prof, msg.value, editFile),
       });
       return;
     }
@@ -346,7 +346,10 @@ export function openPostEditor(refreshPosts: () => void, file?: string): void {
       if (msg.type === 'pickCover') {
         try {
           assertProfileUnchanged(prof);
-          if (!SLUG_PATTERN.test(msg.slug ?? '')) {
+          const validCoverSlug = editFile
+            ? String(msg.slug ?? '').split('/').every((seg) => SLUG_PATTERN.test(seg))
+            : SLUG_PATTERN.test(msg.slug ?? '');
+          if (!validCoverSlug) {
             throw new Error('先填好 slug(小写字母/数字/连字符),封面要按它归档');
           }
           const picked = await pickImages(false);
@@ -359,7 +362,7 @@ export function openPostEditor(refreshPosts: () => void, file?: string): void {
           p.webview.postMessage({
             type: 'coverPicked',
             ref,
-            uri: resolveImageUri(p.webview, prof, ref),
+            uri: resolveImageUri(p.webview, prof, ref, editFile),
           });
         } catch (e) {
           p.webview.postMessage({ type: 'error', message: (e as Error).message });

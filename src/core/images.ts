@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { postSlug } from './frontmatter';
 
 export const IMAGE_EXTS = ['svg', 'png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'] as const;
 export const DEMO_EXTS = ['html', 'htm'] as const;
@@ -169,7 +170,7 @@ export function articleDemoFiles(postsDir: string, articleFile: string): string[
  */
 export function articleImageDirs(postsDir: string, articleFile: string, cover?: string): string[] {
   const imageRoot = path.resolve(postsDir, 'image');
-  const slug = path.basename(articleFile).replace(/\.md$/i, '');
+  const slug = postSlug(articleFile, postsDir);
   const dirs = new Set<string>([articleImageDir(postsDir, slug)]);
   let text = '';
   try {
@@ -204,7 +205,7 @@ export function articleAssets(postsDir: string, articleFile: string, cover?: str
   const imageDirs = articleImageDirs(postsDir, articleFile, cover);
   const demoFiles = articleDemoFiles(postsDir, articleFile);
   const demoRoot = path.resolve(postsDir, 'demos');
-  const slug = path.basename(articleFile).replace(/\.md$/i, '');
+  const slug = postSlug(articleFile, postsDir);
   const demoDirs = new Set<string>([articleDemoDir(postsDir, slug)]);
   for (const file of demoFiles) {
     const dir = path.dirname(file);
@@ -213,6 +214,42 @@ export function articleAssets(postsDir: string, articleFile: string, cover?: str
     }
   }
   return { imageDirs, demoDirs: [...demoDirs], demoFiles };
+}
+
+/**
+ * 解析档案内的图片引用到绝对路径(含边界检查,不要求外部传入已解码的路径):
+ * - /images/... → 档案 imagesDir
+ * - image/... 或 ./image/... → 相对 articleFile 所在目录(缺省 postsDir),要求仍在 postsDir 内
+ */
+export function resolveProfileImagePath(
+  profile: { imagesDir: string | null; postsDir: string },
+  ref: string,
+  articleFile?: string,
+): string | null {
+  let target = ref.trim();
+  if (!target || /^(?:https?:)?\/\//i.test(target) || /^(?:data|file|javascript):/i.test(target)) {
+    return null;
+  }
+  target = target.split(/[?#]/, 1)[0];
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    return null;
+  }
+  if (!target) return null;
+  if (target.startsWith('/images/')) {
+    if (!profile.imagesDir) return null;
+    const rel = target.slice('/images/'.length).replace(/^[/\\]+/, '');
+    const abs = path.resolve(profile.imagesDir, rel);
+    return isStrictInside(profile.imagesDir, abs) ? abs : null;
+  }
+  const clean = target.replace(/^(?:\.[/\\])+/, '').replace(/\\/g, '/');
+  if (clean.startsWith('image/')) {
+    const baseDir = articleFile ? path.dirname(articleFile) : profile.postsDir;
+    const abs = path.resolve(baseDir, clean);
+    return isStrictInside(profile.postsDir, abs) ? abs : null;
+  }
+  return null;
 }
 
 /** 文章级引用(相对文章 .md):image/<文章名>/<文件> */

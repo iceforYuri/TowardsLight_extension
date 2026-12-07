@@ -316,7 +316,7 @@ function sendInit(): void {
   const thumbs: Record<string, string> = {};
   for (const p of posts) {
     if (!p.cover) continue;
-    const uri = resolveImageUri(panel.webview, openedProfile, p.cover);
+    const uri = resolveImageUri(panel.webview, openedProfile, p.cover, p.file);
     if (uri) thumbs[p.file] = uri;
   }
   void panel.webview.postMessage({ type: 'init', posts, thumbs });
@@ -361,8 +361,7 @@ export function openPostsCenter(): void {
     panel.reveal();
     return;
   }
-  const profile = getProfile();
-  openedProfile = profile;
+  openedProfile = getProfile();
   panel = vscode.window.createWebviewPanel(
     'towardsLightPostsCenter',
     '文章中心',
@@ -397,7 +396,8 @@ export function openPostsCenter(): void {
         );
         await openSitePreview(rec);
       } else if (msg.type === 'setDraft') {
-        assertProfileUnchanged(profile);
+        if (!openedProfile) return;
+        assertProfileUnchanged(openedProfile);
         const files: string[] = msg.files ?? [];
         for (const f of files) setPostDraft(f, !!msg.draft);
         sendInit();
@@ -406,7 +406,8 @@ export function openPostsCenter(): void {
           text: msg.draft ? `已转草稿 ${files.length} 篇` : `已发布 ${files.length} 篇`,
         });
       } else if (msg.type === 'delete') {
-        assertProfileUnchanged(profile);
+        if (!openedProfile) return;
+        assertProfileUnchanged(openedProfile);
         const files: string[] = msg.files ?? [];
         if (!files.length) return;
         const ok = await vscode.window.showWarningMessage(

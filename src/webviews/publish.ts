@@ -254,6 +254,11 @@ export function createPublishHtml(badge = ''): string {
   return pageShell('提交更改', body(), script(), '', badge);
 }
 
+function renderShell(): void {
+  if (!panel || !openedProfile) return;
+  panel.webview.html = createPublishHtml(path.basename(openedProfile.dir));
+}
+
 export function openPublish(focus?: PublishFocus): void {
   if (panel) {
     const p = panel;
@@ -273,8 +278,7 @@ export function openPublish(focus?: PublishFocus): void {
     p.reveal();
     return;
   }
-  const profile = getProfile(); // 未绑定时抛错,由命令层 guard 弹出
-  openedProfile = profile;
+  openedProfile = getProfile(); // 未绑定时抛错,由命令层 guard 弹出
   pendingFocus = focus;
   panel = vscode.window.createWebviewPanel('towardsLightPublish', '提交更改', vscode.ViewColumn.One, {
     enableScripts: true,
@@ -284,12 +288,15 @@ export function openPublish(focus?: PublishFocus): void {
     panel = undefined;
     openedProfile = undefined;
   });
-  panel.webview.html = createPublishHtml(path.basename(profile.dir));
+  renderShell();
   panel.webview.onDidReceiveMessage(async (msg) => {
-    if (!panel) return;
+    if (!panel || !openedProfile) return;
     try {
-      if (msg.type === 'ready' || msg.type === 'refresh') {
-        sendInit(panel, profile.dir);
+      if (msg.type === 'ready') {
+        sendInit(panel, openedProfile.dir);
+      } else if (msg.type === 'refresh') {
+        openedProfile = getProfile();
+        renderShell();
       } else if (msg.type === 'selectRepo') {
         sendStatus(panel, String(msg.root ?? ''));
       } else if (msg.type === 'ai') {

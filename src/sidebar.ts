@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { listPosts, parsePost, PostMeta, readCategories, updatePostMeta } from './core';
+import { listPosts, parsePost, PostMeta, readCategories, updatePostMeta, walkPostFiles } from './core';
 import { articleAssets, articleImageDir, articleImageRef, copyImageIn } from './core/images';
 import { generateSummary } from './ai';
 import { detectRepos } from './git';
@@ -168,7 +168,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const rel = path.relative(p.postsDir, file);
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
           this.activeFile = file;
-          post = parsePost(file);
+          post = parsePost(file, p.postsDir);
         }
       }
     } catch {
@@ -245,19 +245,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 }
 
-/** 文章目录指纹:文件名 + mtime + size;变了才需要重新解析 frontmatter */
+/** 文章目录指纹:文件名 + mtime + size(跳过 image/ 与 demos/);变了才需要重新解析 frontmatter */
 function postsFingerprint(postsDir: string): string {
   try {
-    const files = (fs.readdirSync(postsDir, { recursive: true }) as string[]).filter((f) =>
-      f.endsWith('.md'),
-    );
-    return files
-      .map((f) => {
+    return walkPostFiles(postsDir)
+      .map((full) => {
+        const rel = path.relative(postsDir, full);
         try {
-          const st = fs.statSync(path.join(postsDir, f));
-          return `${f}:${st.mtimeMs}:${st.size}`;
+          const st = fs.statSync(full);
+          return `${rel}:${st.mtimeMs}:${st.size}`;
         } catch {
-          return `${f}:?`;
+          return `${rel}:?`;
         }
       })
       .join('|');

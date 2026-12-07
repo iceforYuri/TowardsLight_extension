@@ -368,7 +368,7 @@ assert.equal(blockAfter.draft, true);
 assert.ok(!fs.readFileSync(blockPost, 'utf8').includes('\n- Agent'), '不应残留悬空的列表项');
 ok('updatePostMeta 覆盖块式 YAML 列表:续行清除,不留残骸');
 
-// initProfile:缺什么补什么,已有文件不动
+// initProfile:缺什么补什么,已有文件不动;模板自带 titleEn 等必需字段
 const profDir = path.join(tmp, 'new-prof');
 fs.mkdirSync(profDir, { recursive: true });
 fs.writeFileSync(path.join(profDir, 'site.ts'), '// 我自己的 site.ts\n');
@@ -376,7 +376,51 @@ const created = core.initProfile(profDir, path.join(ROOT, 'editor', 'templates',
 assert.ok(created.includes('links.ts') && created.includes('posts/') && created.includes('images/'));
 assert.ok(!created.includes('site.ts'), '已有 site.ts 不动');
 assert.equal(fs.readFileSync(path.join(profDir, 'site.ts'), 'utf8'), '// 我自己的 site.ts\n');
-ok('initProfile 只补缺的');
+const freshProfDir = path.join(tmp, 'fresh-prof');
+core.initProfile(freshProfDir, path.join(ROOT, 'editor', 'templates', 'profile'));
+const tplSiteText = fs.readFileSync(path.join(freshProfDir, 'site.ts'), 'utf8');
+assert.ok(tplSiteText.includes("titleEn: 'My Blog'") && tplSiteText.includes("titleEn: 'Archive'"), '模板 site.ts 包含 titleEn');
+assert.ok(tplSiteText.includes("label: 'Extension'"), '模板 socialLinks 大小写对齐');
+ok('initProfile 只补缺的且模板字段完整');
+
+// ── walkPostFiles / postSlug / resolveProfileImagePath ──
+const nestedRoot = path.join(tmp, 'nested-posts-root');
+const nestedPosts = path.join(nestedRoot, 'posts');
+const nestedImages = path.join(nestedRoot, 'images');
+fs.mkdirSync(path.join(nestedPosts, 'notes'), { recursive: true });
+fs.mkdirSync(path.join(nestedPosts, 'image', 'notes', 'a'), { recursive: true });
+fs.mkdirSync(path.join(nestedPosts, 'demos', 'notes'), { recursive: true });
+fs.mkdirSync(nestedImages, { recursive: true });
+const topPost = path.join(nestedPosts, 'top.md');
+const subPost = path.join(nestedPosts, 'notes', 'deep.md');
+fs.writeFileSync(topPost, '# Top\n');
+fs.writeFileSync(subPost, '# Deep\n');
+fs.writeFileSync(path.join(nestedPosts, 'image', 'ignored.md'), '# Ignored\n');
+fs.writeFileSync(path.join(nestedPosts, 'demos', 'ignored.md'), '# Ignored\n');
+const walked = core.walkPostFiles(nestedPosts);
+assert.deepEqual(walked, [subPost, topPost], 'walkPostFiles 递归扫描文章并跳过 image/ 和 demos/');
+assert.equal(core.postSlug(subPost, nestedPosts), 'notes/deep', '嵌套文章保留相对路径 slug');
+assert.equal(core.postSlug(topPost, nestedPosts), 'top');
+assert.equal(
+  core.resolveProfileImagePath({ imagesDir: nestedImages, postsDir: nestedPosts }, './image/notes/a/fig.png', topPost),
+  path.join(nestedPosts, 'image', 'notes', 'a', 'fig.png'),
+  'resolveProfileImagePath 支持 ./image/ 相对写法',
+);
+assert.equal(
+  core.resolveProfileImagePath({ imagesDir: nestedImages, postsDir: nestedPosts }, '/images/avatar.png', topPost),
+  path.join(nestedImages, 'avatar.png'),
+);
+assert.equal(
+  core.resolveProfileImagePath({ imagesDir: nestedImages, postsDir: nestedPosts }, '/images/../secret.txt', topPost),
+  null,
+  '禁止站点图片目录越界',
+);
+assert.equal(
+  core.resolveProfileImagePath({ imagesDir: nestedImages, postsDir: nestedPosts }, 'image/../../etc/passwd', topPost),
+  null,
+  '禁止文章图片目录越界',
+);
+ok('walkPostFiles / postSlug / resolveProfileImagePath 路径解析与边界防护');
 
 // ── profile 解析 ──
 const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tl-root-'));

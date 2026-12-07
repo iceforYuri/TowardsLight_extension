@@ -48,7 +48,7 @@ function body(): string {
 <p class="sub">扩展级设置;站点与内容配置在「站点信息 / 链接管理 / 分类管理」。</p>
 ${cardHtml('ai', '01', 'AI 摘要', '生成结果只是草稿,确认后才会写进 frontmatter', ai)}
 ${cardHtml('preview', '02', '预览', 'dev server 的端口策略', preview)}
-${cardHtml('paths', '03', '路径', '当前绑定,只读展示', paths)}
+${cardHtml('paths', '03', '路径', '当前绑定,可在此快捷切换', paths)}
 <div class="error" id="error"></div>
 <div class="actions"><button class="primary" id="submit">保存</button></div>
 `;
@@ -91,6 +91,9 @@ window.addEventListener('message', (e) => {
     $('keyHint').textContent = m.hasKey ? '已保存 key(不显示,输入即覆盖)' : '未设置';
     $('tplPath').textContent = m.templateDir || '未识别';
     $('profPath').textContent = m.profileDir || '未绑定';
+  } else if (m.type === 'paths') {
+    $('tplPath').textContent = m.templateDir || '未识别';
+    $('profPath').textContent = m.profileDir || '未绑定';
   } else if (m.type === 'saved') {
     toast('已保存');
     $('submit').disabled = false;
@@ -127,6 +130,10 @@ vscode.postMessage({ type: 'ready' });
 
 let panel: vscode.WebviewPanel | undefined;
 
+export function createSettingsHtml(): string {
+  return pageShell('设置', body(), script());
+}
+
 export function openSettings(): void {
   if (panel) {
     panel.reveal();
@@ -136,7 +143,7 @@ export function openSettings(): void {
     enableScripts: true,
     retainContextWhenHidden: true,
   });
-  panel.webview.html = pageShell('设置', body(), script());
+  panel.webview.html = createSettingsHtml();
   panel.onDidDispose(() => {
     panel = undefined;
   });
@@ -155,8 +162,18 @@ export function openSettings(): void {
         });
       } else if (msg.type === 'selectTemplate') {
         await vscode.commands.executeCommand('towardsLight.selectTemplateDir');
+        panel?.webview.postMessage({
+          type: 'paths',
+          templateDir: safeTemplate(),
+          profileDir: safeProfile(),
+        });
       } else if (msg.type === 'switchProfile') {
         await vscode.commands.executeCommand('towardsLight.switchProfile');
+        panel?.webview.postMessage({
+          type: 'paths',
+          templateDir: safeTemplate(),
+          profileDir: safeProfile(),
+        });
       } else if (msg.type === 'submit') {
         const key = msg.apiKey?.trim() ? msg.apiKey.trim() : undefined;
         await saveAiSettings(msg.values, key);

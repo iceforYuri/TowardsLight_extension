@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import * as vscode from 'vscode';
-import { resolveNodeRuntime } from './core';
+import { postSlug, resolveNodeRuntime } from './core';
 import { getProfile, getTemplateDir, stateStore } from './util';
 
 /** 一个运行中的预览 server 的账本记录 */
@@ -339,7 +339,13 @@ export async function openPostPreview(file: string | undefined): Promise<void> {
     vscode.window.showInformationMessage('先在文章树里选一篇文章,或打开一篇 .md');
     return;
   }
-  const slug = path.basename(file).replace(/\.md$/, '');
+  let postsDir: string | undefined;
+  try {
+    postsDir = getProfile().postsDir;
+  } catch {
+    /* 未绑定时回落 basename */
+  }
+  const slug = postSlug(file, postsDir);
   const rec = await vscode.window.withProgress(
     { location: vscode.ProgressLocation.Notification, title: '正在连接 dev server…' },
     () => startPreview(),

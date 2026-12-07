@@ -26,8 +26,48 @@ function toDateString(v: unknown): string {
   return typeof v === 'string' ? v.slice(0, 10) : '';
 }
 
-export function parsePost(file: string): PostMeta {
-  const slug = path.basename(file).replace(/\.md$/, '');
+const POST_SKIP_DIRS = new Set(['image', 'demos']);
+
+/** 递归列出文章目录中的 .md 文件(跳过顶层 image/ 与 demos/ 资产目录以及点目录),返回排序后的绝对路径 */
+export function walkPostFiles(postsDir: string): string[] {
+  if (!fs.existsSync(postsDir)) return [];
+  const root = path.resolve(postsDir);
+  const out: string[] = [];
+  const walk = (dir: string, depth: number) => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth === 0 && POST_SKIP_DIRS.has(entry.name)) continue;
+        walk(full, depth + 1);
+      } else if (entry.isFile() && entry.name.endsWith('.md')) {
+        out.push(full);
+      }
+    }
+  };
+  walk(root, 0);
+  return out.sort();
+}
+
+/** 从文章文件路径派生 slug;传 postsDir 时保留子目录相对路径(正斜杠,去 .md) */
+export function postSlug(file: string, postsDir?: string): string {
+  if (postsDir) {
+    const rel = path.relative(path.resolve(postsDir), path.resolve(file));
+    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+      return rel.split(path.sep).join('/').replace(/\.md$/i, '');
+    }
+  }
+  return path.basename(file).replace(/\.md$/i, '');
+}
+
+export function parsePost(file: string, postsDir?: string): PostMeta {
+  const slug = postSlug(file, postsDir);
   try {
     const { data } = matter.read(file);
     return {
@@ -65,11 +105,8 @@ export function parsePost(file: string): PostMeta {
 
 /** 按发布日期倒序列出档案下全部文章 */
 export function listPosts(postsDir: string): PostMeta[] {
-  if (!fs.existsSync(postsDir)) return [];
-  const files = fs.readdirSync(postsDir, { recursive: true }) as string[];
-  return files
-    .filter((f) => f.endsWith('.md'))
-    .map((f) => parsePost(path.join(postsDir, f)))
+  return walkPostFiles(postsDir)
+    .map((file) => parsePost(file, postsDir))
     .sort((a, b) => (b.pubDate || '').localeCompare(a.pubDate || ''));
 }
 
