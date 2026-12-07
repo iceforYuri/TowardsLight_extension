@@ -26,7 +26,7 @@ The blog's content is already file-based: posts are Markdown, site configuration
 The extension is not published to the marketplace yet. Install the local VSIX:
 
 ```bash
-code --install-extension .\towards-light-editor-0.18.1.vsix --force
+code --install-extension .\towards-light-editor-0.18.2.vsix --force
 ```
 
 Run **Developer: Reload Window** after installation. Open the blog repository root when using it. The template directory must contain `package.json` and `scripts/use-profile.mjs`. A content profile needs at least `site.ts`, `links.ts`, and `posts/`; when those are missing, the extension can initialize the directory as a new profile.

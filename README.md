@@ -26,7 +26,7 @@
 暂不上架扩展市场，本地安装 VSIX：
 
 ```bash
-code --install-extension .\towards-light-editor-0.18.1.vsix --force
+code --install-extension .\towards-light-editor-0.18.2.vsix --force
 ```
 
 安装后执行一次 **Developer: Reload Window**。使用时请打开博客工程根目录；模板目录需要包含 `package.json` 和 `scripts/use-profile.mjs`。档案目录至少需要包含 `site.ts`、`links.ts` 和 `posts/`，缺失时插件会报错并给出修复入口。

@@ -38,8 +38,8 @@ assert.equal(cfg.pages.archive.title, '归档');
 assert.ok(cfg.pages.notFound.description.length > 0);
 assert.equal(cfg.themeDefault, 'system');
 assert.equal(cfg.socialLinks.length, 3);
-assert.equal(cfg.socialLinks[1].href, 'https://github.com/iceforYuri/TowardsLight');
-assert.equal(cfg.socialLinks[1].icon, 'database');
+assert.equal(cfg.socialLinks[1].href, 'https://github.com/iceforYuri/TowardsLight_extension');
+assert.equal(cfg.socialLinks[1].icon, 'puzzle');
 ok('readSiteConfig 读取基本字段与嵌套块(currentStatus/homeHero/pageBackdrops/pages)');
 
 const before = fs.readFileSync(siteFile, 'utf8');
@@ -70,14 +70,14 @@ const navChanged = core.updateSiteConfig(siteFile, {
   socialLinks: [
     { label: 'GitHub', href: 'https://github.com/iceforYuri', icon: 'github' },
     { label: 'RSS', href: '/rss.xml', icon: 'rss' },
-    { label: 'Template', href: 'https://github.com/iceforYuri/TowardsLight', icon: 'database' },
+    { label: 'Extension', href: 'https://github.com/iceforYuri/TowardsLight_extension', icon: 'puzzle' },
   ],
 });
 assert.equal(navChanged, 1);
 const cfg3 = core.readSiteConfig(siteFile);
 assert.equal(cfg3.socialLinks.length, 3);
-assert.equal(cfg3.socialLinks[2].label, 'Template');
-assert.equal(cfg3.socialLinks[2].icon, 'database');
+assert.equal(cfg3.socialLinks[2].label, 'Extension');
+assert.equal(cfg3.socialLinks[2].icon, 'puzzle');
 assert.ok(!cfg3.socialLinks.some((l) => l.label === 'Email'));
 assert.throws(
   () => core.updateSiteConfig(siteFile, { socialLinks: [...cfg3.socialLinks, cfg3.socialLinks[0]] }),
@@ -203,12 +203,12 @@ assert.throws(
 ok('updateLink 改 URL + 重复拦截');
 
 // home 标志(首页展示,与 featured 独立):读、写、关
-const gh = core.readLinks(linksFile).find((l) => l.href === 'https://github.com');
+const gh = core.readLinks(linksFile).find((l) => l.href === 'https://github.com/iceforYuri');
 assert.equal(gh.home, true, 'showcase GitHub 应有 home: true');
 assert.equal(gh.featured, true, 'featured 与 home 独立');
-core.updateLink(linksFile, 'https://github.com', { home: false });
-assert.equal(core.readLinks(linksFile).find((l) => l.href === 'https://github.com').home, false, 'home 关闭后字段应移除');
-core.updateLink(linksFile, 'https://github.com', { home: true });
+core.updateLink(linksFile, 'https://github.com/iceforYuri', { home: false });
+assert.equal(core.readLinks(linksFile).find((l) => l.href === 'https://github.com/iceforYuri').home, false, 'home 关闭后字段应移除');
+core.updateLink(linksFile, 'https://github.com/iceforYuri', { home: true });
 ok('home 标志读/写/关(featured 独立)');
 
 const before1 = core.readLinks(linksFile).map((l) => l.href);
